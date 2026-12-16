@@ -9,6 +9,7 @@ run_test() {
   swiftc -target "$(uname -m)-apple-macosx15.0" "$@" "Tests/${name}Test.swift" -o ".build/$name-test"
   ".build/$name-test"
 }
+Tests/InstallTest.sh
 run_test Teaching Sources/FloatingPanel.swift Sources/Teaching.swift
 run_test Index Sources/{Media,Index,Quality}.swift
 run_test Media Sources/{Media,Quality}.swift

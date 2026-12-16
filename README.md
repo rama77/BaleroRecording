@@ -13,7 +13,7 @@ El tamaño mostrado corresponde al video. Balero solicita detener la captura si 
 
 ## Instalación
 
-En una Mac con herramientas de línea de comandos de Xcode, SDK de macOS 15 o posterior y `uv`, ejecutá `./build.sh` y después `./install.sh`. La primera compilación descarga Whisper. Abrí Balero desde Aplicaciones o con Spotlight. Si querés conservar el ícono en el Dock después de salir, usá el menú del ícono y elegí Opciones → Mantener en el Dock. Para actualizar, cerrá Balero, compilá y repetí la instalación.
+En una Mac con herramientas de línea de comandos de Xcode, SDK de macOS 15 o posterior y `uv`, ejecutá `./build.sh` y después `./install.sh`. La primera compilación descarga Whisper. Abrí Balero desde Aplicaciones o con Spotlight. Si querés conservar el ícono en el Dock después de salir, usá el menú del ícono y elegí Opciones → Mantener en el Dock. Para actualizar, compilá y ejecutá `./install.sh --check`. Esta comprobación no instala ni restablece permisos. Si hay cambios, cerrá Balero y ejecutá `./install.sh`. Si la copia instalada ya es idéntica, el instalador la deja intacta.
 
 ## Desarrollo
 
@@ -67,3 +67,13 @@ swiftc -target "$(uname -m)-apple-macosx15.0" Sources/Media.swift Sources/Qualit
 ```
 
 Para ejecutar todas las pruebas sintéticas después de compilar, usá `Tests/run.sh`.
+
+### Permiso activado que Balero no reconoce
+
+Si una actualización cambia la firma, el interruptor de macOS puede seguir asociado a la versión anterior. El instalador comprueba la firma y ofrece restablecer el permiso de pantalla cuando cambia. No concede acceso por su cuenta.
+
+Para repararlo manualmente, cerrá Balero y ejecutá `tccutil reset ScreenCapture com.balero.recording`. Abrí `/Applications/Balero.app`, pulsá Permitir grabación de pantalla y autorizá Balero en Configuración del Sistema. Si macOS lo solicita, elegí Salir y volver a abrir. Verificá que el panel muestre Grabar pantalla.
+
+La compilación usa firma ad hoc si no configuraste una identidad. Para reutilizar una identidad de firma del llavero, consultá `security find-identity -v -p codesigning` y usá `BALERO_SIGN_IDENTITY="nombre de la identidad" ./build.sh`. Para hacerla permanente, guardá solo el nombre o la huella pública en `~/Library/Application Support/Balero/signing-identity`. La variable tiene prioridad. Si la identidad configurada falla, la compilación conserva la última app válida. Nunca guardes la clave privada en el proyecto.
+
+`Tests/InstallTest.sh` comprueba una instalación inicial, una copia idéntica, una firma inválida y un cambio de identidad con apps temporales. No modifica Aplicaciones ni los permisos.
