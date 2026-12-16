@@ -1,0 +1,69 @@
+import AVFoundation
+
+@main struct MediaTest {
+    static func main() async { do { try await run() } catch { print("Error",error); exit(1) } }
+    static func run() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let video = dir.appendingPathComponent("video.mp4")
+        let writer = try AVAssetWriter(outputURL: video, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:320,AVVideoHeightKey:240])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input,sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error! }
+        writer.startSession(atSourceTime: .zero)
+        var buffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+        for i in 0..<5 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+            precondition(adaptor.append(buffer!, withPresentationTime: CMTime(value: Int64(i), timescale: 5)))
+        }
+        writer.endSession(atSourceTime: CMTime(value: 1, timescale: 1))
+        input.markAsFinished()
+        await writer.finishWriting()
+        print("writer",writer.status.rawValue,writer.error as Any)
+        let composition = AVMutableComposition()
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+        try await composition.insertTimeRange(range, of: AVURLAsset(url: video), at: .zero)
+        for n in 1...2 {
+            print("Tone", n)
+            let tone = dir.appendingPathComponent("tone\(n).caf")
+            do {
+                let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+                let file = try AVAudioFile(forWriting: tone, settings: format.settings)
+                let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100)!
+                pcm.frameLength = 44100
+                for i in 0..<44100 { pcm.floatChannelData![0][i] = 0.2 * sin(Float(i*n)*0.06269) }
+                try file.write(from: pcm)
+            }
+            let toneAsset = AVURLAsset(url: tone)
+            let track = try await toneAsset.loadTracks(withMediaType: .audio)[0]
+            try withExtendedLifetime(toneAsset) { try composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!.insertTimeRange(range, of: track, at: .zero) }
+            let url = dir.appendingPathComponent("test\(n).mp4")
+            let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality)!
+            print("Exporting")
+            try await session.export(to: url, as: .mp4)
+            print("Input tracks", try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).count)
+            let quality: AudioQuality = n == 1 ? .voice : .high
+            var extra = [URL]()
+            if n == 2 {
+                let part = dir.appendingPathComponent("resume.mp4")
+                try FileManager.default.copyItem(at: url, to: part)
+                extra.append(part)
+            }
+            try await Media.finish(url, quality: quality, additional: extra)
+            for path in [url,url.deletingPathExtension().appendingPathExtension("m4a")] {
+                let asset = AVURLAsset(url: path)
+                let audio = try await asset.loadTracks(withMediaType: .audio)
+                let formats = try await audio[0].load(.formatDescriptions)
+                let channels = formats[0].audioStreamBasicDescription!.mChannelsPerFrame
+                precondition(channels == quality.channels)
+                let visual = try await asset.loadTracks(withMediaType: .video)
+                let duration = try await asset.load(.duration)
+                precondition(audio.count == 1 && visual.count == (path == url ? 1 : 0) && abs(duration.seconds-Double(n)) < 0.1)
+            }
+        }
+        print("Media OK")
+    }
+}

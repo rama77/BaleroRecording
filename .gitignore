@@ -1,0 +1,14 @@
+.build/
+*.app/
+.DS_Store
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.aiff
+*.caf
+*.bin
+*.txt
+*.png
+*.zip
+.env*
