@@ -7,41 +7,22 @@ import Carbon.HIToolbox
     var keys = [EventHotKeyRef]()
     private var statusItem: NSStatusItem?
 
-    private var panelHeight: CGFloat = 640
 
     private var pointerScreen: NSScreen? {
         let point = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
     }
 
-    private func fitPanel(on screen: NSScreen?, center: Bool) {
-        guard let area = screen?.visibleFrame else { return }
-        let panel = model.controls
-        let h = min(panelHeight, area.height - 12)
-        let x = center ? area.midX - 180 : min(max(area.minX, panel.frame.minX), area.maxX - 360)
-        let y = center ? area.midY - h/2 : min(max(area.minY, panel.frame.maxY - h), area.maxY - h)
-        let frame = NSRect(x: x.rounded(), y: y.rounded(), width: 360, height: h)
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
-    }
-
     @objc func togglePanel() {
-        let panel = model.controls
-        if panel.isVisible && panel.occlusionState.contains(.visible) && !NSApp.isHidden {
-            panel.orderOut(nil)
+        let window = model.controls
+        if window.isVisible && window.isOnActiveSpace && !window.isMiniaturized &&
+            window.occlusionState.contains(.visible) && !NSApp.isHidden {
+            window.orderOut(nil)
         } else { showPanel() }
     }
 
     @objc func showPanel() {
-        let panel = model.controls
-        guard panel.contentView != nil else { return }
-        let target = pointerScreen
-        if NSApp.isHidden { NSApp.unhide(nil) }
-        if panel.isMiniaturized { panel.deminiaturize(nil) }
-        fitPanel(on: target, center: true)
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        panel.orderFrontRegardless()
-        panel.displayIfNeeded()
+        model.controls.present(on: pointerScreen)
     }
 
     static func main() {
@@ -63,48 +44,41 @@ import Carbon.HIToolbox
         item.submenu = submenu
         submenu.addItem(withTitle: "Salir de Balero", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         submenu.insertItem(withTitle: "Mostrar controles", action: #selector(showPanel), keyEquivalent: "1", at: 0).target = self
+        let windows = NSMenu(title: "Ventana")
+        let windowItem = NSMenuItem()
+        menu.addItem(windowItem)
+        windowItem.submenu = windows
+        windows.addItem(withTitle: "Mostrar controles", action: #selector(showPanel), keyEquivalent: "").target = self
+        windows.addItem(withTitle: "Minimizar", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Cerrar ventana", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         NSApp.mainMenu = menu
+        NSApp.windowsMenu = windows
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem = status
         if let button = status.button {
             button.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Controles de Balero")
-            button.toolTip = "Balero · Mostrar u ocultar controles"
+            button.toolTip = "Balero · Mostrar controles"
             button.target = self
-            button.action = #selector(togglePanel)
+            button.action = #selector(showPanel)
         }
         let panel = model.controls
-        panel.title = "Balero"
-        panel.acceptsInput = true
-        panel.isMovable = true
-        panel.isMovableByWindowBackground = false
         do { try FileManager.default.createDirectory(at: model.folder, withIntermediateDirectories: true) }
         catch { model.note = error.localizedDescription }
         model.refresh()
         let content = ScrollView(.vertical) {
-            Controls(model: model)
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
-                    guard height.isFinite, height > 100 else { return }
-                    DispatchQueue.main.async {
-                        guard let self else { return }
-                        self.panelHeight = ceil(height)
-                        self.fitPanel(on: self.model.controls.screen ?? self.pointerScreen, center: false)
-                    }
-                }
-        }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.never)
+            Controls(model: model).fixedSize(horizontal: false, vertical: true)
+        }.scrollBounceBehavior(.basedOnSize)
         let view = NSHostingView(rootView: content)
         view.sizingOptions = []
-        view.frame = panel.contentRect(forFrameRect: panel.frame)
-        view.autoresizingMask = [.width, .height]
         panel.contentView = view
-        showPanel()
+        DispatchQueue.main.async { [weak self] in self?.showPanel() }
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification, NSApplication.didChangeScreenParametersNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self else { return }
                     self.model.refresh()
                     if self.model.controls.isVisible {
-                        self.fitPanel(on: self.model.controls.screen ?? self.pointerScreen, center: false)
+                        self.model.controls.keepOnScreen(fallback: self.pointerScreen)
                     }
                 }
             }
@@ -165,7 +139,7 @@ import Carbon.HIToolbox
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showPanel()
-        return true
+        return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.phase == .ready { return .terminateNow }

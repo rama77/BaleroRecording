@@ -38,19 +38,12 @@ struct Controls: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                HStack(spacing: 7) {
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
-                    Image(systemName: "record.circle").font(.title2).foregroundStyle(red)
-                    Text("Balero").font(.system(size: 17, weight: .bold, design: .rounded))
-                    Spacer(minLength: 0)
-                }.frame(height: 30).overlay(PanelGrip())
+                Label("Controles", systemImage: "record.circle").font(.headline)
+                Spacer()
                 Button { model.controls.orderOut(nil) } label: {
                     Label("Ocultar  " + model.shortcut, systemImage: "eye.slash")
                         .help("Volvé con el ícono ◎ de la barra de menú, el Dock o " + model.shortcut)
                 }.foregroundStyle(.secondary)
-                Button { NSApp.terminate(nil) } label: {
-                    Image(systemName: "xmark").frame(width: 24,height: 24)
-                }.accessibilityLabel("Salir")
             }.buttonStyle(.plain)
             HStack {
                 VStack(alignment: .leading, spacing: 6) {

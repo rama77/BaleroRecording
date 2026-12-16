@@ -1,6 +1,6 @@
 # Balero
 
-Grabador nativo para macOS 15 o posterior. Abrí Balero.app con doble clic. Para mover el panel, arrastrá el título o el recuadro del cronómetro.
+Grabador nativo para macOS 15 o posterior. Abrí Balero.app con doble clic. Para mover los controles, arrastrá la barra de título o el cronómetro. El botón amarillo minimiza la ventana. El rojo cierra la ventana sin salir de la app. Para salir, usá ⌘Q. Para recuperar la ventana, hacé clic en Balero en el Dock o en el ícono circular de la barra de menús. Con Balero activo, ⌘1 también la centra en el monitor del puntero.
 
 1. Elegí la pantalla, la cámara y el micrófono. Podés pasar a otra pantalla durante la grabación pulsando su fila. La marca verde indica cuál se captura. Se conserva el tamaño de video inicial y la burbuja pasa a la esquina inferior izquierda de la nueva pantalla. El panel permanece en su lugar. Si macOS duplica las pantallas, configurá un escritorio extendido para usarlas por separado. Con «Apagada» podés grabar sin cámara. Si no aparece un dispositivo, conectalo y revisá sus permisos en Ajustes del Sistema → Privacidad y seguridad.
 2. Arrastrá la burbuja de cámara y ajustá su tamaño. Durante la grabación, el botón junto al nombre de la cámara alterna entre las entradas y la opción apagada. La burbuja debe permanecer en la pantalla que grabás.
@@ -77,3 +77,8 @@ Para repararlo manualmente, cerrá Balero y ejecutá `tccutil reset ScreenCaptur
 La compilación usa firma ad hoc si no configuraste una identidad. Para reutilizar una identidad de firma del llavero, consultá `security find-identity -v -p codesigning` y usá `BALERO_SIGN_IDENTITY="nombre de la identidad" ./build.sh`. Para hacerla permanente, guardá solo el nombre o la huella pública en `~/Library/Application Support/Balero/signing-identity`. La variable tiene prioridad. Si la identidad configurada falla, la compilación conserva la última app válida. Nunca guardes la clave privada en el proyecto.
 
 `Tests/InstallTest.sh` comprueba una instalación inicial, una copia idéntica, una firma inválida y un cambio de identidad con apps temporales. No modifica Aplicaciones ni los permisos.
+
+
+### Prueba de ventana
+
+Con una sesión gráfica de macOS abierta, ejecutá `Tests/window.sh`. La prueba abre una ventana temporal, comprueba su ubicación, la minimiza, ejecuta la recuperación que usa el Dock y prueba cerrar y mostrar los controles otra vez. No inicia capturas.

@@ -10,7 +10,7 @@ enum Phase: String {
 }
 
 @MainActor final class Recorder: NSObject, ObservableObject, SCRecordingOutputDelegate, SCStreamDelegate {
-    let controls = floatingPanel(interactive: true)
+    let controls = ControlWindow()
     let labels = DisplayLabels()
     let camera = Camera()
     let folder = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("Balero")

@@ -5,14 +5,14 @@ final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { acceptsInput }
 }
 
-@MainActor func floatingPanel(interactive: Bool = false) -> FloatingPanel {
-    let p = FloatingPanel(contentRect: interactive ? NSRect(x: 0, y: 0, width: 360, height: 640) : .zero, styleMask: interactive ? [.borderless] : [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+@MainActor func floatingPanel() -> FloatingPanel {
+    let p = FloatingPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.isOpaque = false
     p.backgroundColor = .clear
     p.hasShadow = true
     p.hidesOnDeactivate = false
     p.isReleasedWhenClosed = false
     p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-    p.level = interactive ? .floating : .statusBar
+    p.level = .statusBar
     return p
 }
