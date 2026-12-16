@@ -7,7 +7,7 @@ Grabador nativo para macOS 15 o posterior. Abrí Balero.app con doble clic. Para
 3. Elegí si querés incluir el audio del sistema. Si apagás también el micrófono, solo se genera video sin sonido.
 4. Pulsá Grabar pantalla. Aceptá los permisos que necesites y volvé a abrir Balero si macOS lo pide. Probá unos segundos antes de grabar una sesión larga.
 5. El panel queda excluido de la captura de Balero. Si otra aplicación comparte la pantalla, usá Control + Opción + B para ocultar o recuperar el panel. También podés hacer clic en el ícono circular de Balero en la barra de menú o en el ícono del Dock para recuperarlo.
-6. Pulsá Detener y guardar. Esperá a que termine la exportación. Grabaciones abre la carpeta ~/Movies/Balero. El MP4 incluye sonido y el M4A contiene la mezcla de las fuentes activas.
+6. Pulsá Detener y guardar. Esperá a que termine la exportación. Grabaciones abre la biblioteca de videos de ~/Movies/Balero. El MP4 incluye sonido y el M4A contiene la mezcla de las fuentes activas.
 
 El tamaño mostrado corresponde al video. Balero solicita detener la captura si detecta menos de 500 MB libres. Reservá espacio adicional para la exportación, que puede necesitar una segunda copia del video cuando hay varias pistas.
 
@@ -22,7 +22,7 @@ Con las herramientas de línea de comandos de Xcode y el SDK de macOS 15 o poste
 Prueba de exportación con archivos sintéticos de una y dos pistas de audio:
 
 ```sh
-swiftc -target "$(uname -m)-apple-macosx15.0" Sources/Media.swift Sources/Quality.swift Tests/MediaTest.swift -o .build/media-test
+swiftc -target "$(uname -m)-apple-macosx15.0" Sources/Media.swift Sources/Quality.swift Sources/Clip.swift Tests/MediaTest.swift -o .build/media-test
 .build/media-test
 ```
 
@@ -32,7 +32,7 @@ Elegí una cámara y ajustá Desenfoque debajo de Tamaño. El extremo izquierdo 
 
 ## Reuniones y tutoriales
 
-Abrí Opciones antes de grabar. Reunión elige hasta 720p a 15 fps, voz mono a 64 kb/s y oculta los controles cuando empieza la captura. Tutorial elige hasta 1080p a 30 fps, estéreo a 128 kb/s y resalta los clics en el video. También podés elegir hasta 4K y estéreo a 192 kb/s. La resolución conserva la proporción del monitor y no supera su tamaño nativo. Los kb/s son objetivos del codificador AAC. Una fuente mono no obtiene separación estéreo real.
+Elegí el modo en la ventana principal y ajustá la calidad en Opciones antes de grabar. Reunión elige hasta 720p a 15 fps, voz mono a 64 kb/s y oculta los controles cuando empieza la captura. Tutorial elige hasta 1080p a 30 fps, estéreo a 128 kb/s y resalta los clics en el video. También podés elegir hasta 4K y estéreo a 192 kb/s. La resolución conserva la proporción del monitor y no supera su tamaño nativo. Los kb/s son objetivos del codificador AAC. Una fuente mono no obtiene separación estéreo real.
 
 Empezá a grabar antes de compartir toda la pantalla. Esperá a que desaparezca el panel. Si lo mostrás de nuevo, otras personas podrían verlo. También podés compartir una ventana específica o mover el panel a un monitor que no compartas. La barra del sistema y la cámara siguen visibles si compartís el escritorio completo.
 
@@ -43,12 +43,26 @@ Empezá a grabar antes de compartir toda la pantalla. Esperá a que desaparezca 
 | ⌃⌥S | Guardar un PNG de la pantalla grabada y marcar el momento |
 | ⌃⌥P | Pausar o continuar |
 | ⌃⌥Z | Activar o quitar zoom 2× alrededor del puntero |
-| ⌃⌥D | Dibujar o borrar un recuadro |
+| ⌃⌥D | Activar o cancelar un recuadro en Tutorial o Presentación |
 | ⌃⌥R | Detener y guardar |
 
 Al pausar se detiene la captura. Al continuar se inicia otro tramo. Balero une los tramos al guardar y conserva el material original si falla la exportación. La vista previa de cámara sigue activa durante la pausa. Los medidores de pico de micrófono y sistema aparecen mientras se graba con esas fuentes activadas.
 
-El zoom modifica el encuadre del video. El botón del panel amplía el centro y el atajo usa el puntero. La cámara puede quedar fuera del encuadre. Desactivá el zoom para cambiar de monitor. Para dibujar, usá el atajo y arrastrá en la pantalla seleccionada. El recuadro amarillo desaparece a los seis segundos. El recuadro se ve en el escritorio y también puede verse al compartir pantalla. Las capturas PNG guardan la pantalla completa.
+En **Reunión**, hacé clic en el tiempo de grabación de la barra de menús para pausar, agregar un marcador, capturar o detener. Al terminar, usá el Dock para volver a los controles. El menú de macOS puede verse en otras apps si compartís el escritorio entero.
+
+En **Tutorial**, arrastrá la barra desde las tres líneas. Pasá el puntero por cada botón para leer su función. Los puntos suspensivos abren los controles completos. Recuperá la barra desde el contador de macOS. Balero excluye su barra y su ventana principal del video y los PNG. Las aplicaciones de terceros controlan sus propias capturas.
+
+**Presentar sin grabar** permite ensayar y dibujar sin generar archivos. La X roja termina la presentación. En Tutorial y Presentación, el botón de cuatro círculos o ⌥ Espacio abre el menú circular. Podés cambiar o desactivar ese atajo desde Opciones.
+
+Elegí una herramienta y arrastrá sobre el monitor seleccionado. La paleta ofrece colores, grosores, óvalo, texto, deshacer y borrar. Para texto hacé clic, escribí y pulsá Retorno. Esc o clic derecho cancela el trazo. Cada dibujo terminado devuelve los clics a la aplicación que está debajo. Los dibujos se ven en el escritorio y se borran al pausar, cambiar de pantalla o terminar. Cubrir pinta un rectángulo negro fijo. No sigue ventanas ni protege información que ya apareció en el video.
+
+La lupa amplía 2× el video donde hacés clic. Volvé a pulsarla para salir. En Opciones podés activar el zoom automático por clic o al detener el puntero durante 1,2 segundos. Al usar la lupa volvés al modo manual. La cámara puede quedar fuera del encuadre. Desactivá el zoom para cambiar de monitor. Los PNG guardan la pantalla completa.
+
+## Biblioteca y edición
+
+Abrí **Grabaciones** y elegí un MP4. En **Editar**, ubicá el reproductor en el principio del tramo y pulsá **Inicio aquí**. Repetí con **Fin aquí**. Podés agregar un texto fijo arriba o abajo durante todo el tramo. Usá **Vista previa** y después **Crear copia MP4**. La copia queda en la biblioteca y el original se conserva. **Guardar audio…** exporta el tramo como M4A a un archivo nuevo. Restablecer selecciona el video completo.
+
+**Transcripción** permite buscar y saltar a una frase. Si falta el texto, pulsá **Transcribir**. **Marcadores** permite ir a los momentos guardados. Las copias editadas tienen su propia línea de tiempo y no heredan los marcadores ni la transcripción del original.
 
 Los atajos usan Control y Opción. Si otra aplicación ocupa alguno, aparece en Opciones. Abrí el archivo HTML junto al MP4 para saltar a cada momento. Mantené ambos archivos en la misma carpeta sin renombrarlos. El archivo marcas.txt contiene la lista para copiar.
 

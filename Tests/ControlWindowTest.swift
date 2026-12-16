@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AVKit
 
 @main @MainActor struct ControlWindowTest {
     static func main() {
@@ -34,6 +35,69 @@ import SwiftUI
             try await Task.sleep(for: .seconds(1))
             check("Mostrar controles")
             precondition(id == window.windowNumber)
+            let model = delegate.model
+            model.presentation(true)
+            let studio = model.studio
+            let bar = studio.panel
+            let number = bar.windowNumber
+            precondition(!window.isVisible && bar.isVisible)
+            studio.toggleWheel()
+            try await Task.sleep(for:.milliseconds(250))
+            precondition(studio.wheel && bar.frame.width == 300)
+            studio.choose(.box)
+            let canvas = studio.canvas
+            precondition(canvas.window?.ignoresMouseEvents == false && studio.palette)
+            @MainActor func event(_ type:NSEvent.EventType,_ x:CGFloat) -> NSEvent {
+                NSEvent.mouseEvent(with:type,location:CGPoint(x:x,y:x),modifierFlags:[],timestamp:0,
+                    windowNumber:canvas.window!.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+            }
+            canvas.mouseDown(with:event(.leftMouseDown,40))
+            canvas.mouseUp(with:event(.leftMouseUp,120))
+            precondition(canvas.count == 1 && canvas.window!.ignoresMouseEvents && studio.active == nil)
+            canvas.undo()
+            precondition(canvas.count == 0 && !canvas.window!.isVisible)
+            precondition(number == bar.windowNumber && bar.frame.height == 114)
+            model.presentation(false)
+            precondition(!bar.isVisible)
+            check("Fin de presentación")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let library = Library(model,folder:folder)
+            let sample = folder.appendingPathComponent("Prueba")
+            try "[00:00:00.000 --> 00:00:01.000] Hola".write(to:sample.appendingPathExtension("txt"),atomically:true,encoding:.utf8)
+            try "00:00:01 Marca".write(to:sample.appendingPathExtension("marcas.txt"),atomically:true,encoding:.utf8)
+            let movie = sample.appendingPathExtension("mp4")
+            let writer = try AVAssetWriter(outputURL:movie,fileType:.mp4)
+            let input = AVAssetWriterInput(mediaType:.video,outputSettings:[AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:320,AVVideoHeightKey:240])
+            let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:[kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA])
+            writer.add(input)
+            precondition(writer.startWriting())
+            writer.startSession(atSourceTime:.zero)
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil,adaptor.pixelBufferPool!,&buffer)
+            precondition(adaptor.append(buffer!,withPresentationTime:.zero))
+            writer.endSession(atSourceTime:CMTime(value:2,timescale:1))
+            input.markAsFinished()
+            await writer.finishWriting()
+            precondition(writer.status == .completed)
+            library.select(movie)
+            library.readNotes()
+            precondition(library.text.contains("Hola") && library.marks.contains("Marca"))
+            library.show()
+            try await Task.sleep(for:.milliseconds(300))
+            precondition(!window.isVisible && library.window!.isVisible)
+            for _ in 0..<50 where library.player.currentItem?.status != .readyToPlay {
+                try await Task.sleep(for:.milliseconds(100))
+            }
+            precondition(library.duration > 1 && library.player.currentItem?.status == .readyToPlay)
+            library.title = "Texto de prueba"
+            library.preview()
+            try await Task.sleep(for:.milliseconds(800))
+            precondition(library.player.currentItem?.videoComposition != nil && library.position > 0)
+            print("Reproducción con texto OK")
+            library.window!.performClose(nil)
+            check("Cerrar biblioteca")
+            try FileManager.default.removeItem(at:folder)
             print("OK")
             app.terminate(nil)
         }

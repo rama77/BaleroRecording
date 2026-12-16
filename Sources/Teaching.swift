@@ -51,73 +51,46 @@ enum ZoomArea {
     }
 }
 
-@MainActor final class BoxTool: NSView {
-    private lazy var overlay: FloatingPanel = {
-        let panel = floatingPanel()
-        panel.acceptsInput = true
-        panel.hasShadow = false
-        panel.level = .popUpMenu
-        panel.contentView = self
-        return panel
-    }()
-    private var origin: CGPoint?
-    private var box = CGRect.zero
-    private var expiry: Task<Void,Never>?
+enum ZoomMode: String, CaseIterable {
+    case manual = "Manual", click = "Al hacer clic", dwell = "Al detener el puntero"
+}
 
-    func toggle(on screen: NSScreen) {
-        if overlay.isVisible { clear(); return }
-        overlay.ignoresMouseEvents = false
-        overlay.setFrame(screen.frame, display: true)
-        overlay.makeKeyAndOrderFront(nil)
-        overlay.orderFrontRegardless()
-        NSCursor.crosshair.set()
-        expire(after: 15)
-    }
-    private func expire(after seconds: Int) {
-        expiry?.cancel()
-        expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            self?.clear()
+struct ZoomTracker {
+    var anchor: CGPoint?
+    var since = 0.0
+    var pressed = false
+    var engaged = false
+
+    enum Action: Equatable { case focus(CGPoint), reset }
+
+    mutating func sample(point: CGPoint?, down: Bool, time: Double, mode: ZoomMode) -> Action? {
+        defer { pressed = down }
+        guard let point, mode != .manual else {
+            anchor = nil
+            defer { engaged = false }
+            return engaged ? .reset : nil
         }
-    }
-    func clear() {
-        expiry?.cancel()
-        origin = nil
-        box = .zero
-        needsDisplay = true
-        if overlay.isVisible { overlay.orderOut(nil); NSCursor.arrow.set() }
-    }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var acceptsFirstResponder: Bool { true }
-    override func cancelOperation(_ sender: Any?) { clear() }
-    override func rightMouseDown(with event: NSEvent) { clear() }
-    override func mouseDown(with event: NSEvent) { origin = event.locationInWindow }
-    override func mouseDragged(with event: NSEvent) {
-        guard let origin else { return }
-        let point = event.locationInWindow
-        box = CGRect(x: min(origin.x,point.x), y: min(origin.y,point.y),
-                     width: abs(origin.x-point.x), height: abs(origin.y-point.y))
-        needsDisplay = true
-    }
-    override func mouseUp(with event: NSEvent) {
-        mouseDragged(with: event)
-        guard box.width > 4, box.height > 4 else { clear(); return }
-        overlay.ignoresMouseEvents = true
-        overlay.resignKey()
-        NSCursor.arrow.set()
-        expire(after: 6)
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.01).setFill()
-        dirtyRect.fill(using: .copy)
-        guard !box.isEmpty else { return }
-        let path = NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7)
-        NSColor.black.withAlphaComponent(0.45).setStroke()
-        path.lineWidth = 7
-        path.stroke()
-        NSColor.systemYellow.setStroke()
-        path.lineWidth = 4
-        path.stroke()
+        let distance = anchor.map { hypot(point.x - $0.x, point.y - $0.y) } ?? .infinity
+        if mode == .click && down && !pressed {
+            anchor = point
+            since = time
+            engaged = true
+            return .focus(point)
+        }
+        if mode == .click {
+            if engaged && (time - since >= 2.5 || distance > 180) {
+                engaged = false
+                return .reset
+            }
+        } else if distance > (engaged ? 70 : 7) || down {
+            anchor = point
+            since = time
+            defer { engaged = false }
+            if engaged { return .reset }
+        } else if !engaged && time - since >= 1.2 {
+            engaged = true
+            return .focus(point)
+        }
+        return nil
     }
 }

@@ -7,14 +7,12 @@ struct Options: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { model.preset(meeting: true) } label: {
-                    Label("Reunión", systemImage: "person.2").frame(maxWidth: .infinity)
-                }
-                Button { model.preset(meeting: false) } label: {
-                    Label("Tutorial", systemImage: "cursorarrow.click").frame(maxWidth: .infinity)
-                }
-            }.controlSize(.large)
+            Picker("Menú circular", selection: $model.wheelShortcut) {
+                ForEach(WheelShortcut.allCases, id: \.self) { Text($0.rawValue) }
+            }
+            Picker("Zoom del video", selection: $model.zoomMode) {
+                ForEach(ZoomMode.allCases, id: \.self) { Text($0.rawValue) }
+            }.disabled(model.hideOnStart)
             Picker("Video", selection: $model.video) {
                 ForEach(VideoQuality.allCases, id: \.self) { Text($0.rawValue) }
             }
@@ -22,7 +20,6 @@ struct Options: View {
                 ForEach(AudioQuality.allCases, id: \.self) { Text($0.rawValue) }
             }
             Divider()
-            Toggle("Ocultar panel al empezar", isOn: $model.hideOnStart)
             Toggle("Resaltar clics en el video", isOn: $model.clicks)
             Toggle("Transcribir al terminar · TXT", isOn: $model.makeText)
                 .disabled(model.mic.isEmpty && !model.system)
@@ -35,7 +32,7 @@ struct Options: View {
             VStack(spacing: 6) {
                 ForEach(["B","M","S","R","P","Z","D"], id: \.self) { key in
                     HStack {
-                        Text(["B":"Mostrar u ocultar","M":"Agregar marcador","S":"Capturar y marcar","R":"Detener y guardar","P":"Pausar o continuar","Z":"Zoom 2× en el puntero","D":"Dibujar o quitar recuadro"][key]!)
+                        Text(["B":"Mostrar u ocultar","M":"Agregar marcador","S":"Capturar y marcar","R":"Detener y guardar","P":"Pausar o continuar","Z":"Zoom 2× en el puntero","D":"Activar recuadro"][key]!)
                         Spacer()
                         Text(model.missingKeys.contains(key) ? "En uso" : "⌃⌥" + key)
                             .foregroundStyle(model.missingKeys.contains(key) ? Color.orange : mint)

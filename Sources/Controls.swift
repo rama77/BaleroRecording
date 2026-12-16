@@ -1,7 +1,7 @@
 import SwiftUI
 import AVFoundation
 
-private struct PanelGrip: NSViewRepresentable {
+struct PanelGrip: NSViewRepresentable {
     final class Handle: NSView {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
@@ -66,11 +66,11 @@ struct Controls: View {
                         Label((paused ? "Continuar" : "Pausar") + (model.missingKeys.contains("P") ? "" : "  ⌃⌥P"),
                               systemImage: paused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity)
                     }.controlSize(.large)
-                    if live {
-                        Button { model.zoom() } label: {
+                    if live && !model.hideOnStart {
+                        Button { model.studio.choose(.zoom) } label: {
                             Image(systemName: model.zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass")
                             Text(model.zoomed ? "1×" : "2×")
-                        }.help("Zoom en el puntero · ⌃⌥Z").disabled(model.switching)
+                        }.help("Elegí dónde ampliar con un clic").disabled(model.switching)
                         Button { model.rectangle() } label: {
                             Image(systemName: "rectangle.dashed")
                         }.help("Arrastrá para dibujar un recuadro · ⌃⌥D")
@@ -79,6 +79,21 @@ struct Controls: View {
                 if live {
                     if !model.mic.isEmpty { MeterBar(label: "Micrófono", level: model.micLevel) }
                     if model.system { MeterBar(label: "Sistema", level: model.systemLevel) }
+                }
+            }
+            if ready {
+                if model.presenting {
+                    Button("Finalizar presentación") { model.presentation(false) }
+                } else {
+                    Picker("Modo", selection: Binding(get: { model.hideOnStart }, set: { model.preset(meeting: $0) })) {
+                        Text("Tutorial").tag(false)
+                        Text("Reunión").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    Text(model.hideOnStart ? "Controlá la grabación desde el reloj de la barra de menú." : "Barra flotante con dibujos y zoom · Excluida del video")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button { model.presentation(true) } label: {
+                        Label("Presentar sin grabar",systemImage:"pencil.and.outline")
+                    }.disabled(model.screen == nil)
                 }
             }
             if model.options && ready {
@@ -171,7 +186,7 @@ struct Controls: View {
                 }.controlSize(.large)
             }
             TranscriptStatus(transcript: model.transcript)
-            if ready {
+            if ready && !model.presenting {
                 Button { model.options.toggle() } label: {
                     HStack {
                         Image(systemName: model.options ? "arrow.left" : "slider.horizontal.3")
@@ -190,9 +205,9 @@ struct Controls: View {
                     .background(red, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.black)
             }.buttonStyle(.plain).disabled(!live && !paused && !ready)
             HStack {
-                Button { model.controls.resignKey(); NSWorkspace.shared.open(model.folder) } label: {
-                    Label("Grabaciones", systemImage: "folder")
-                }.buttonStyle(.plain).foregroundStyle(mint)
+                Button { model.library.show() } label: {
+                    Label("Grabaciones", systemImage: "film")
+                }.buttonStyle(.plain).foregroundStyle(mint).disabled(!ready || model.presenting)
                 Spacer()
                 Text(model.mic.isEmpty && !model.system ? "MP4 sin audio" : "MP4  +  M4A").foregroundStyle(.secondary)
             }.font(.system(size: 12,weight: .medium))

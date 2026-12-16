@@ -25,6 +25,36 @@ import Carbon.HIToolbox
         model.controls.present(on: pointerScreen)
     }
 
+    @objc func statusClicked() {
+        guard model.phase != .ready || model.presenting else { showPanel(); return }
+        guard let button = statusItem?.button else { return }
+        let menu = NSMenu()
+        func add(_ label: String, _ action: Selector) {
+            menu.addItem(withTitle:label,action:action,keyEquivalent:"").target = self
+        }
+        if model.presenting {
+            add("Finalizar presentación", #selector(endPresentation))
+        } else if model.phase == .live || model.phase == .paused {
+            add(model.phase == .paused ? "Continuar" : "Pausar", #selector(pause))
+            if model.phase == .live {
+                add("Agregar marcador", #selector(mark))
+                add("Guardar captura", #selector(shot))
+            }
+            add("Detener y guardar", #selector(stop))
+        }
+        if model.studio.activeSession || (model.phase == .paused && !model.hideOnStart) {
+            add("Recuperar barra flotante", #selector(recover))
+        }
+        add("Mostrar controles", #selector(showPanel))
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.minY),in:button)
+    }
+    @objc func pause() { model.togglePause() }
+    @objc func stop() { model.stop() }
+    @objc func mark() { model.mark() }
+    @objc func shot() { model.snapshot() }
+    @objc func recover() { model.studio.cancel(); model.studio.show(reset:true) }
+    @objc func endPresentation() { model.presentation(false) }
+
     static func main() {
         let app = NSApplication.shared
         let delegate = App()
@@ -44,6 +74,14 @@ import Carbon.HIToolbox
         item.submenu = submenu
         submenu.addItem(withTitle: "Salir de Balero", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         submenu.insertItem(withTitle: "Mostrar controles", action: #selector(showPanel), keyEquivalent: "1", at: 0).target = self
+        let edit = NSMenu(title:"Edición")
+        let editItem = NSMenuItem()
+        menu.addItem(editItem)
+        editItem.submenu = edit
+        edit.addItem(withTitle:"Cortar",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"Copiar",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"Pegar",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"Seleccionar todo",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
         let windows = NSMenu(title: "Ventana")
         let windowItem = NSMenuItem()
         menu.addItem(windowItem)
@@ -59,7 +97,7 @@ import Carbon.HIToolbox
             button.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: "Controles de Balero")
             button.toolTip = "Balero · Mostrar controles"
             button.target = self
-            button.action = #selector(showPanel)
+            button.action = #selector(statusClicked)
         }
         let panel = model.controls
         do { try FileManager.default.createDirectory(at: model.folder, withIntermediateDirectories: true) }
@@ -111,6 +149,7 @@ import Carbon.HIToolbox
                 case 5: app.model.togglePause()
                 case 6: app.model.zoom()
                 case 7: app.model.rectangle()
+                case 8: app.model.studio.toggleWheel()
                 default: break
                 }
             }
@@ -142,6 +181,10 @@ import Carbon.HIToolbox
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.library.working {
+            model.library.show()
+            return .terminateCancel
+        }
         if model.phase == .ready { return .terminateNow }
         model.requestQuit()
         return .terminateLater

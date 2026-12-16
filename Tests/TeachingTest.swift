@@ -7,6 +7,13 @@ import AVFoundation
         precondition(ZoomArea.crop(screen: screen, cursor: .zero) == center)
         precondition(ZoomArea.crop(screen: screen, cursor: CGPoint(x: -2500,y: 2400)).origin == .zero)
         precondition(ZoomArea.crop(screen: screen, cursor: CGPoint(x: -1,y: 983)).origin == CGPoint(x: 1280,y: 720))
+        var tracker = ZoomTracker()
+        precondition(tracker.sample(point:.zero,down:false,time:0,mode:.dwell) == nil)
+        precondition(tracker.sample(point:.zero,down:false,time:1.3,mode:.dwell) == .focus(.zero))
+        precondition(tracker.sample(point:CGPoint(x:120,y:0),down:false,time:1.5,mode:.dwell) == .reset)
+        precondition(tracker.sample(point:.zero,down:true,time:2,mode:.click) == .focus(.zero))
+        precondition(tracker.sample(point:.zero,down:true,time:2.2,mode:.click) == nil)
+        precondition(tracker.sample(point:.zero,down:false,time:5,mode:.click) == .reset)
         let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480)!
         buffer.frameLength = 480

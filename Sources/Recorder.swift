@@ -56,7 +56,32 @@ enum Phase: String {
     @Published var shortcut = "⌃⌥B"
     private var stream: SCStream?
     private let levels = LevelMeter()
-    private let boxes = BoxTool(frame: .zero)
+    lazy var studio = Studio(self)
+    lazy var library = Library(self)
+    @Published var presenting = false
+    @Published var wheelShortcut = WheelShortcut(rawValue: UserDefaults.standard.string(forKey:"wheel") ?? "") ?? .option {
+        didSet { UserDefaults.standard.set(wheelShortcut.rawValue, forKey:"wheel"); studio.register() }
+    }
+    @Published var zoomMode = ZoomMode(rawValue: UserDefaults.standard.string(forKey:"zoomMode") ?? "") ?? .manual {
+        didSet { UserDefaults.standard.set(zoomMode.rawValue, forKey:"zoomMode"); trackZoom() }
+    }
+    private var tracking: Task<Void,Never>?
+    private var cachedBar: SCWindow?
+    func presentation(_ start: Bool) {
+        guard phase == .ready else { return }
+        guard !library.working else { library.show(); return }
+        presenting = start
+        if start {
+            library.hide()
+            labels.hide()
+            controls.orderOut(nil)
+            studio.show(reset:true)
+            studio.register()
+        } else {
+            studio.close()
+            controls.present(on:screen)
+        }
+    }
     private var configuration: SCStreamConfiguration?
     private var partURL: URL?
     private var parts = [URL]()
@@ -68,30 +93,58 @@ enum Phase: String {
     @Published var systemLevel = 0.0
     @Published var zoomed = false
 
-    func rectangle() {
-        guard phase == .live, let screen else { return }
-        boxes.toggle(on: screen)
-    }
+    func rectangle() { studio.choose(.box) }
 
     func zoom() {
+        guard phase == .live, !switching else { return }
+        zoomMode = .manual
+        setZoom(zoomed ? nil : NSEvent.mouseLocation)
+    }
+
+    private func trackZoom() {
+        tracking?.cancel()
+        guard phase == .live, !hideOnStart, zoomMode != .manual else { return }
+        tracking = Task { [weak self] in
+            var tracker = ZoomTracker()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+                guard let self, self.phase == .live else { return }
+                if self.switching { continue }
+                switch tracker.sample(point: self.studio.autoTarget(), down: NSEvent.pressedMouseButtons & 1 != 0,
+                                      time: ProcessInfo.processInfo.systemUptime, mode: self.zoomMode) {
+                case .focus(let point): self.setZoom(point)
+                case .reset: self.setZoom(nil)
+                case nil: break
+                }
+            }
+        }
+    }
+
+    func setZoom(_ point: CGPoint?) {
         guard phase == .live, !switching, let screen, let stream,
               let config = configuration else { return }
-        let old = config.sourceRect
-        let next = !zoomed
-        let cursor = NSEvent.mouseLocation
-        let center = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
-        let target = controls.isVisible && controls.frame.contains(cursor) ? center : cursor
-        config.sourceRect = next ? ZoomArea.crop(screen: screen.frame, cursor: target) : .zero
+        let full = CGRect(origin:.zero,size:screen.frame.size)
+        let from = config.sourceRect.isEmpty ? full : config.sourceRect
+        let to = point.map { ZoomArea.crop(screen:screen.frame,cursor:$0) } ?? full
         switching = true
         Task {
             defer { switching = false }
             do {
-                try await stream.updateConfiguration(config)
-                if self.stream === stream && phase == .live { zoomed = next }
-            } catch {
-                config.sourceRect = old
-                note = error.localizedDescription
-            }
+                for i in 1...8 {
+                    guard self.stream === stream, phase == .live else { return }
+                    let t = (1 - cos(CGFloat(i)*CGFloat.pi/8))/2
+                    func blend(_ a: CGFloat,_ b: CGFloat) -> CGFloat { a + (b-a)*t }
+                    let old = config.sourceRect
+                    config.sourceRect = i == 8 && point == nil ? .zero :
+                        CGRect(x:blend(from.minX,to.minX),y:blend(from.minY,to.minY),
+                               width:blend(from.width,to.width),height:blend(from.height,to.height))
+                    do { try await stream.updateConfiguration(config) }
+                    catch { config.sourceRect = old; throw error }
+                    guard self.stream === stream, phase == .live else { return }
+                    zoomed = !config.sourceRect.isEmpty
+                    if i < 8 { try await Task.sleep(for:.milliseconds(24)) }
+                }
+            } catch { note = error.localizedDescription }
         }
     }
     private var recording: SCRecordingOutput?
@@ -141,13 +194,23 @@ enum Phase: String {
         guard let target = content.displays.first(where: { $0.displayID == id }) else { throw Message("Elegí una pantalla disponible.") }
         if let window = content.windows.first(where: { Int($0.windowID) == controls.windowNumber }) { cachedPanel = window }
         guard let panel = cachedPanel, Int(panel.windowID) == controls.windowNumber else { throw Message("Mostrá el panel para poder excluirlo de la captura.") }
-        return SCContentFilter(display: target, excludingWindows: [panel])
+        var excluded = [panel]
+        if !hideOnStart {
+            let number = studio.panel.windowNumber
+            if let bar = content.windows.first(where: { Int($0.windowID) == number }) { cachedBar = bar }
+            guard let bar = cachedBar, Int(bar.windowID) == number else {
+                throw Message("No se pudo excluir la barra del video. Volvé a intentar.")
+            }
+            excluded.append(bar)
+        }
+        return SCContentFilter(display: target, excludingWindows: excluded)
     }
 
     func select(_ target: NSScreen) {
         guard !switching, phase == .ready || phase == .live else { return }
         guard !zoomed else { note = "Desactivá el zoom antes de cambiar de pantalla."; return }
-        boxes.clear()
+        studio.cancel()
+        studio.canvas.clear()
         labels.hide()
         switching = true
         Task {
@@ -160,6 +223,7 @@ enum Phase: String {
                     currentFilter = next
                 }
                 display = target.id
+                if studio.panel.isVisible { studio.show(reset:true) }
                 if camera.panel.isVisible {
                     let area = target.visibleFrame
                     camera.panel.setFrameOrigin(NSPoint(x: area.minX+24, y: area.minY+24))
@@ -171,7 +235,14 @@ enum Phase: String {
 
     func refresh() {
         screens = NSScreen.screens
-        if screen == nil && phase == .ready { display = NSScreen.main?.id ?? 0 }
+        if screen == nil {
+            studio.cancel()
+            studio.canvas.clear()
+            if phase == .ready { display = NSScreen.main?.id ?? 0 }
+        }
+        if studio.panel.isVisible && !screens.contains(where: { $0.visibleFrame.intersects(studio.panel.frame) }) {
+            studio.show(reset:true)
+        }
         cameras = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified).devices
         microphones = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
         if !lens.isEmpty && !cameras.contains(where: { $0.uniqueID == lens }) {
@@ -229,13 +300,12 @@ enum Phase: String {
     func start() {
         let resuming = phase == .paused
         guard phase == .ready || resuming else { return }
+        guard !library.working else { library.show(); return }
         checkScreenPermission()
         guard screenAllowed else { requestScreenPermission(); return }
         labels.hide()
-        if hideOnStart && missingKeys.contains("R") {
-            note = "El atajo para detener está ocupado. Desactivá Ocultar panel al empezar o liberá ⌃⌥R."
-            return
-        }
+        if presenting { presentation(false) }
+        library.hide()
         options = false
         phase = .preparing
         note = ""
@@ -258,7 +328,13 @@ enum Phase: String {
                 }
                 let filter: SCContentFilter
                 if resuming, let currentFilter { filter = currentFilter }
-                else { filter = try await self.filter(for: display) }
+                else {
+                    if !hideOnStart {
+                        studio.show(reset:true)
+                        try await Task.sleep(for:.milliseconds(100))
+                    }
+                    filter = try await self.filter(for: display)
+                }
                 currentFilter = filter
                 let config = SCStreamConfiguration()
                 (config.width, config.height) = video.dimensions(filter.contentRect.size, density: CGFloat(filter.pointPixelScale))
@@ -325,11 +401,15 @@ enum Phase: String {
             return
         }
         guard phase == .live, let stream else { return }
-        boxes.clear()
+        studio.cancel()
+        studio.canvas.clear()
         zoomed = false
         micLevel = 0
         systemLevel = 0
         phase = pause ? .pausing : .saving
+        tracking?.cancel()
+        studio.register()
+        if studio.panel.isVisible { studio.setPalette(false) }
         Task {
             do { try await stream.stopCapture() }
             catch {
@@ -343,7 +423,6 @@ enum Phase: String {
     }
     private func complete(_ message: String) {
         note = message
-        boxes.clear()
         zoomed = false
         configuration = nil
         currentFilter = nil
@@ -351,7 +430,11 @@ enum Phase: String {
         recording = nil
         started = nil
         exporting = false
+        let restore = studio.panel.isVisible && !quitting
         phase = .ready
+        tracking?.cancel()
+        studio.close()
+        if restore { controls.present(on:screen) }
         if quitting { NSApp.reply(toApplicationShouldTerminate: true) }
     }
     nonisolated func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
@@ -359,7 +442,8 @@ enum Phase: String {
             guard recording === output, phase == .preparing else { return }
             started = Date()
             phase = .live
-            if hideOnStart && !missingKeys.contains("R") { controls.orderOut(nil) }
+            controls.orderOut(nil)
+            if !hideOnStart { studio.show(); studio.register(); trackZoom() }
             if quitting { stop() }
         }
     }
@@ -407,6 +491,9 @@ enum Phase: String {
                 recording = nil
                 stream = nil
                 started = nil
+                tracking?.cancel()
+                studio.close()
+                if !hideOnStart { studio.show(reset:true) }
                 note = "Se interrumpió el último tramo. Podés guardar los anteriores. " + error.localizedDescription
             } else { complete(error.localizedDescription) }
             try? await session?.stopCapture()

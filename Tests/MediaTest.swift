@@ -53,6 +53,19 @@ import AVFoundation
                 extra.append(part)
             }
             try await Media.finish(url, quality: quality, additional: extra)
+            if n == 2 {
+                for audioOnly in [false,true] {
+                    let target = dir.appendingPathComponent(audioOnly ? "cut.m4a" : "cut.mp4")
+                    try await Clip.export(url,to:target,start:0.4,end:1.6,title:"Prueba de edición",audioOnly:audioOnly)
+                    let clip = AVURLAsset(url:target)
+                    let length = try await clip.load(.duration).seconds
+                    let sound = try await clip.loadTracks(withMediaType:.audio)
+                    let image = try await clip.loadTracks(withMediaType:.video)
+                    precondition(abs(length-1.2) < 0.12 && !sound.isEmpty && image.isEmpty == audioOnly)
+                }
+                precondition(Clip.timestamp("01:02:03,500") == 3723.5)
+                print("Edición MP4 y M4A OK")
+            }
             for path in [url,url.deletingPathExtension().appendingPathExtension("m4a")] {
                 let asset = AVURLAsset(url: path)
                 let audio = try await asset.loadTracks(withMediaType: .audio)
