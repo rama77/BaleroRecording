@@ -52,7 +52,7 @@ En **Reunión**, hacé clic en el tiempo de grabación de la barra de menús par
 
 En **Tutorial**, arrastrá la barra desde las tres líneas. Pasá el puntero por cada botón para leer su función. Los puntos suspensivos abren los controles completos. Recuperá la barra desde el contador de macOS. Balero excluye su barra y su ventana principal del video y los PNG. Las aplicaciones de terceros controlan sus propias capturas.
 
-**Presentar sin grabar** permite ensayar y dibujar sin generar archivos. La X roja termina la presentación. En Tutorial y Presentación, el botón de cuatro círculos o ⌥ Espacio abre el menú circular. Podés cambiar o desactivar ese atajo desde Opciones.
+Antes de grabar, **Mostrar barra** y **Menú circular** permiten ensayar y dibujar sin generar archivos. La X roja termina la presentación. En Tutorial y Presentación, el botón de cuatro círculos o ⌃⌥T abre el menú circular. Podés cambiar o desactivar ese atajo desde Opciones.
 
 Elegí una herramienta y arrastrá sobre el monitor seleccionado. La paleta ofrece colores, grosores, óvalo, texto, deshacer y borrar. Para texto hacé clic, escribí y pulsá Retorno. Esc o clic derecho cancela el trazo. Cada dibujo terminado devuelve los clics a la aplicación que está debajo. Los dibujos se ven en el escritorio y se borran al pausar, cambiar de pantalla o terminar. Cubrir pinta un rectángulo negro fijo. No sigue ventanas ni protege información que ya apareció en el video.
 

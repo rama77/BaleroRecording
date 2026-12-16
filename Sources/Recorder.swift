@@ -59,7 +59,7 @@ enum Phase: String {
     lazy var studio = Studio(self)
     lazy var library = Library(self)
     @Published var presenting = false
-    @Published var wheelShortcut = WheelShortcut(rawValue: UserDefaults.standard.string(forKey:"wheel") ?? "") ?? .option {
+    @Published var wheelShortcut = WheelShortcut(rawValue: UserDefaults.standard.string(forKey:"wheel") ?? "") ?? .tools {
         didSet { UserDefaults.standard.set(wheelShortcut.rawValue, forKey:"wheel"); studio.register() }
     }
     @Published var zoomMode = ZoomMode(rawValue: UserDefaults.standard.string(forKey:"zoomMode") ?? "") ?? .manual {
@@ -67,6 +67,15 @@ enum Phase: String {
     }
     private var tracking: Task<Void,Never>?
     private var cachedBar: SCWindow?
+    func showTools(wheel: Bool) {
+        if phase == .ready && !presenting { presentation(true) }
+        guard studio.activeSession else { return }
+        controls.orderOut(nil)
+        studio.cancel()
+        studio.show(reset:true)
+        if wheel { studio.toggleWheel() }
+    }
+
     func presentation(_ start: Bool) {
         guard phase == .ready else { return }
         guard !library.working else { library.show(); return }

@@ -2,9 +2,9 @@ import SwiftUI
 import Carbon.HIToolbox
 
 enum WheelShortcut: String, CaseIterable {
-    case option = "⌥ Espacio", control = "⌃⌥ Espacio", shift = "⇧⌥ Espacio", off = "Desactivado"
+    case tools = "⌃⌥T", control = "⌃⌥ Espacio", shift = "⇧⌥ Espacio", off = "Desactivado"
     var modifiers: Int {
-        optionKey | (self == .control ? controlKey : self == .shift ? shiftKey : 0)
+        optionKey | (self == .control || self == .tools ? controlKey : self == .shift ? shiftKey : 0)
     }
 }
 
@@ -40,24 +40,26 @@ enum WheelShortcut: String, CaseIterable {
         conflict = false
         guard activeSession, model.wheelShortcut != .off else { return }
         let id = EventHotKeyID(signature: 0x42414C45, id: 8)
-        conflict = RegisterEventHotKey(UInt32(kVK_Space), UInt32(model.wheelShortcut.modifiers),
+        conflict = RegisterEventHotKey(UInt32(model.wheelShortcut == .tools ? kVK_ANSI_T : kVK_Space), UInt32(model.wheelShortcut.modifiers),
                                       id, GetApplicationEventTarget(), 0, &key) != noErr
     }
     func show(reset: Bool = false) {
         guard let screen = model.screen ?? NSScreen.main else { return }
         if reset { home = nil; wheel = false; palette = false }
-        if panel.contentView == nil {
+        // AppKit supplies an empty NSView even for a new borderless panel.
+        if !(panel.contentView is NSHostingView<StudioBar>) {
             let host = NSHostingView(rootView: StudioBar(studio: self, model: model))
             host.sizingOptions = []
             panel.contentView = host
         }
         layout(on: screen)
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
     }
     private func layout(on screen: NSScreen) {
         hint = ""
         let cursor = NSEvent.mouseLocation
-        let size = wheel ? CGSize(width: 300,height: 300) : CGSize(width: 592,height: palette ? 114 : 76)
+        let size = wheel ? CGSize(width: 300,height: 300) : CGSize(width: model.presenting ? 468 : 592,height: palette ? 114 : 76)
         let area = (wheel ? NSScreen.screens.first { $0.frame.contains(cursor) } : home.flatMap { rect in
             NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX,y: rect.midY)) }
         })?.visibleFrame ?? screen.visibleFrame

@@ -33,10 +33,10 @@ struct Controls: View {
             Text(title).fontWeight(.medium)
             Spacer(minLength: 4)
             view().frame(maxWidth: 192, alignment: .trailing)
-        }.frame(height: 29)
+        }.frame(height: 25)
     }
-    var body: some View {
-        VStack(spacing: 10) {
+    var settings: some View {
+        VStack(spacing: 7) {
             HStack {
                 Label("Controles", systemImage: "record.circle").font(.headline)
                 Spacer()
@@ -52,14 +52,14 @@ struct Controls: View {
                         Text(model.phase.rawValue.uppercased()).tracking(1.4).font(.system(size: 10, weight: .bold))
                     }.foregroundStyle(live ? red : mint)
                     Text(String(format: "%02d:%02d:%02d", model.seconds/3600, model.seconds/60%60, model.seconds%60))
-                        .font(.system(size: 32,weight: .medium,design: .rounded)).monospacedDigit()
+                        .font(.system(size: 27,weight: .medium,design: .rounded)).monospacedDigit()
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
                     Text(amount(model.bytes) + " de video")
                     Text(amount(model.free) + " libres").foregroundStyle(.secondary)
                 }.font(.system(size: 12)).monospacedDigit()
-            }.padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13)).overlay(PanelGrip())
+            }.padding(9).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13)).overlay(PanelGrip())
             if live || paused {
                 HStack {
                     Button { model.togglePause() } label: {
@@ -81,7 +81,7 @@ struct Controls: View {
                     if model.system { MeterBar(label: "Sistema", level: model.systemLevel) }
                 }
             }
-            if ready {
+            if ready && !model.options {
                 if model.presenting {
                     Button("Finalizar presentación") { model.presentation(false) }
                 } else {
@@ -89,17 +89,25 @@ struct Controls: View {
                         Text("Tutorial").tag(false)
                         Text("Reunión").tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
-                    Text(model.hideOnStart ? "Controlá la grabación desde el reloj de la barra de menú." : "Barra flotante con dibujos y zoom · Excluida del video")
+                    Text(model.hideOnStart ? "Sin barra flotante · Usá el reloj de la barra de menú." : "Barra flotante con dibujos y zoom · Excluida del video")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button { model.presentation(true) } label: {
-                        Label("Presentar sin grabar",systemImage:"pencil.and.outline")
-                    }.disabled(model.screen == nil)
+                    Text("Probá las herramientas sin grabar").font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            if (ready && !model.options) || (live && !model.hideOnStart) {
+                HStack {
+                    Button { model.showTools(wheel:false) } label: {
+                        Label("Mostrar barra", systemImage:"rectangle.bottomthird.inset.filled").frame(maxWidth:.infinity)
+                    }
+                    Button { model.showTools(wheel:true) } label: {
+                        Label("Menú circular", systemImage:"circle.grid.2x2").frame(maxWidth:.infinity)
+                    }
+                }.controlSize(.large).disabled(model.screen == nil)
             }
             if model.options && ready {
                 Options(model: model, transcript: model.transcript)
             } else {
-                VStack(spacing: 5) {
+                VStack(spacing: 4) {
                     HStack {
                         Label("Pantallas", systemImage: "display").fontWeight(.medium)
                         Spacer()
@@ -124,7 +132,7 @@ struct Controls: View {
                                 Spacer()
                                 Text("\(Int(screen.frame.width * screen.backingScaleFactor))×\(Int(screen.frame.height * screen.backingScaleFactor))").font(.caption).foregroundStyle(.secondary)
                                 Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                            }.padding(.horizontal, 10).frame(height: 40)
+                            }.padding(.horizontal, 10).frame(height: 36)
                                 .foregroundStyle(active ? mint : .white)
                                 .background((active ? mint : Color.white).opacity(active ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
@@ -148,16 +156,18 @@ struct Controls: View {
                             }.disabled(!ready)
                         }
                     }
-                    row("circle.dashed", "Tamaño") {
-                        Slider(value: $model.size, in: 100...340, step: 10).disabled(model.lens.isEmpty)
-                    }
-                    row("person.crop.circle", "Desenfoque") {
-                        HStack {
-                            Slider(value: $model.blur, in: 0...1, step: 0.05)
-                                .accessibilityLabel("Desenfoque del fondo")
-                            Text(model.blur == 0 ? "No" : "\(Int((model.blur*100).rounded()))%")
-                                .font(.caption.monospacedDigit()).frame(width: 36, alignment: .trailing)
-                        }.disabled(model.lens.isEmpty)
+                    if !model.lens.isEmpty {
+                        row("circle.dashed", "Tamaño") {
+                            Slider(value: $model.size, in: 100...340, step: 10)
+                        }
+                        row("person.crop.circle", "Desenfoque") {
+                            HStack {
+                                Slider(value: $model.blur, in: 0...1, step: 0.05)
+                                    .accessibilityLabel("Desenfoque del fondo")
+                                Text(model.blur == 0 ? "No" : "\(Int((model.blur*100).rounded()))%")
+                                    .font(.caption.monospacedDigit()).frame(width: 36, alignment: .trailing)
+                            }
+                        }
                     }
                     if model.blurFailed {
                         Text("No se pudo separar el fondo. Poné el desenfoque en cero para volver a la cámara normal.")
@@ -186,6 +196,19 @@ struct Controls: View {
                 }.controlSize(.large)
             }
             TranscriptStatus(transcript: model.transcript)
+            if !model.note.isEmpty {
+                Text(model.note).font(.callout).fixedSize(horizontal: false,vertical: true).textSelection(.enabled)
+            }
+        }.fixedSize(horizontal:false,vertical:true)
+    }
+
+    var body: some View {
+        VStack(spacing: 9) {
+            ViewThatFits(in: .vertical) {
+                settings
+                ScrollView(.vertical) { settings }.scrollBounceBehavior(.basedOnSize)
+            }
+            Spacer(minLength:0)
             if ready && !model.presenting {
                 Button { model.options.toggle() } label: {
                     HStack {
@@ -211,10 +234,7 @@ struct Controls: View {
                 Spacer()
                 Text(model.mic.isEmpty && !model.system ? "MP4 sin audio" : "MP4  +  M4A").foregroundStyle(.secondary)
             }.font(.system(size: 12,weight: .medium))
-            if !model.note.isEmpty {
-                Text(model.note).font(.callout).fixedSize(horizontal: false,vertical: true).textSelection(.enabled)
-            }
-        }.padding(18).frame(width: 360)
+        }.padding(14).frame(width: 360)
             .background(Color(red: 0.095,green: 0.105,blue: 0.13), in: RoundedRectangle(cornerRadius: 21))
             .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(.white.opacity(0.14)))
             .preferredColorScheme(.dark).environment(\.colorScheme, .dark)

@@ -45,6 +45,7 @@ import Carbon.HIToolbox
         if model.studio.activeSession || (model.phase == .paused && !model.hideOnStart) {
             add("Recuperar barra flotante", #selector(recover))
         }
+        if model.studio.activeSession { add("Menú circular", #selector(openWheel)) }
         add("Mostrar controles", #selector(showPanel))
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:button.bounds.minY),in:button)
     }
@@ -52,6 +53,7 @@ import Carbon.HIToolbox
     @objc func stop() { model.stop() }
     @objc func mark() { model.mark() }
     @objc func shot() { model.snapshot() }
+    @objc func openWheel() { model.showTools(wheel:true) }
     @objc func recover() { model.studio.cancel(); model.studio.show(reset:true) }
     @objc func endPresentation() { model.presentation(false) }
 
@@ -103,10 +105,7 @@ import Carbon.HIToolbox
         do { try FileManager.default.createDirectory(at: model.folder, withIntermediateDirectories: true) }
         catch { model.note = error.localizedDescription }
         model.refresh()
-        let content = ScrollView(.vertical) {
-            Controls(model: model).fixedSize(horizontal: false, vertical: true)
-        }.scrollBounceBehavior(.basedOnSize)
-        let view = NSHostingView(rootView: content)
+        let view = NSHostingView(rootView: Controls(model: model))
         view.sizingOptions = []
         panel.contentView = view
         DispatchQueue.main.async { [weak self] in self?.showPanel() }

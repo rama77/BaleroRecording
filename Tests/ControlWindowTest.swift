@@ -36,14 +36,38 @@ import AVKit
             check("Mostrar controles")
             precondition(id == window.windowNumber)
             let model = delegate.model
-            model.presentation(true)
+            @MainActor func capture(_ name: String) throws {
+                let view = window.contentView!
+                let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
+            }
+            try capture("controls")
+            model.options = true
+            try await Task.sleep(for:.milliseconds(250))
+            try capture("options")
+            model.options = false
+            model.showTools(wheel:false)
             let studio = model.studio
             let bar = studio.panel
             let number = bar.windowNumber
             precondition(!window.isVisible && bar.isVisible)
-            studio.toggleWheel()
+            @MainActor func checkRendering(_ name: String) throws {
+                let view = bar.contentView!
+                precondition(view.bounds.size == bar.frame.size)
+                let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                let image = bitmap.representation(using:.png,properties:[:])!
+                try image.write(to:URL(fileURLWithPath:".build/" + name + ".png"))
+                print(name,image.count,view.bounds)
+                precondition(image.count > 4000)
+            }
+            try await Task.sleep(for:.milliseconds(250))
+            try checkRendering("toolbar")
+            delegate.openWheel()
             try await Task.sleep(for:.milliseconds(250))
             precondition(studio.wheel && bar.frame.width == 300)
+            try checkRendering("radial")
             studio.choose(.box)
             let canvas = studio.canvas
             precondition(canvas.window?.ignoresMouseEvents == false && studio.palette)
@@ -60,6 +84,12 @@ import AVKit
             model.presentation(false)
             precondition(!bar.isVisible)
             check("Fin de presentación")
+            model.phase = .live
+            studio.show(reset:true)
+            try await Task.sleep(for:.milliseconds(250))
+            try checkRendering("tutorial")
+            model.phase = .ready
+            studio.close()
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             let library = Library(model,folder:folder)

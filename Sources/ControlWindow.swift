@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor final class ControlWindow: NSWindow {
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 360, height: 660),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 360, height: 670),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
         title = "Balero"
@@ -39,7 +39,7 @@ import AppKit
         if NSApp.isHidden { NSApp.unhide(nil) }
         if isMiniaturized { deminiaturize(nil) }
         if let area = target?.visibleFrame {
-            setFrame(Self.placement(in: area, height: frame.height), display: false)
+            setFrame(Self.placement(in: area, height: max(698,frame.height)), display: false)
         }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)

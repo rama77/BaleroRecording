@@ -6,7 +6,7 @@ struct Options: View {
     let mint = Color(red: 0.48, green: 0.91, blue: 0.76)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             Picker("Menú circular", selection: $model.wheelShortcut) {
                 ForEach(WheelShortcut.allCases, id: \.self) { Text($0.rawValue) }
             }
