@@ -5,8 +5,11 @@ cd "$(dirname "$0")/.."
 mkdir -p .build
 work=$(mktemp -d "$PWD/.build/install-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-sed 's|^destination=/Applications/Balero.app$|destination="$PWD/Installed.app"|' install.sh > "$work/install.sh"
+sed -e 's|^destination=/Applications/Balero.app$|destination="$PWD/Installed.app"|' \
+    -e 's|/Applications/.balero.|./.balero.|' install.sh > "$work/install.sh"
 cp Info.plist "$work"
+export HOME="$work"
+mkdir "$HOME/.Trash"
 cd "$work"
 mkdir -p Balero.app/Contents/MacOS
 cp Info.plist Balero.app/Contents/
@@ -22,4 +25,10 @@ if bash install.sh --check >/dev/null 2>&1; then
 fi
 codesign --force -s - Balero.app
 bash install.sh --check | grep -F 'Cambió la identidad'
+ditto Installed.app Original.app
+status=0
+bash install.sh >result.log 2>&1 || status=$?
+[[ "$status" == 3 ]]
+grep -F 'Actualización bloqueada' result.log
+diff -qr Original.app Installed.app
 codesign --verify --deep --strict Installed.app

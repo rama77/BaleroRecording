@@ -13,6 +13,8 @@ El tamaño mostrado corresponde al video. Balero solicita detener la captura si 
 
 ## Instalación
 
+**Si cambia la firma, el instalador bloquea la actualización para proteger los permisos.** Revisá el resultado de `./install.sh --check` antes de cerrar la app. Para una migración intencional de firma, usá `./install.sh --allow-identity-change`. Es posible que debas volver a autorizar pantalla, micrófono y cámara. El instalador nunca reinicia permisos.
+
 En una Mac con herramientas de línea de comandos de Xcode, SDK de macOS 15 o posterior y `uv`, ejecutá `./build.sh` y después `./install.sh`. La primera compilación descarga Whisper. Abrí Balero desde Aplicaciones o con Spotlight. Si querés conservar el ícono en el Dock después de salir, usá el menú del ícono y elegí Opciones → Mantener en el Dock. Para actualizar, compilá y ejecutá `./install.sh --check`. Esta comprobación no instala ni restablece permisos. Si hay cambios, cerrá Balero y ejecutá `./install.sh`. Si la copia instalada ya es idéntica, el instalador la deja intacta.
 
 ## Desarrollo
@@ -94,13 +96,23 @@ Para ejecutar todas las pruebas sintéticas después de compilar, usá `Tests/ru
 
 ### Permiso activado que Balero no reconoce
 
-Si una actualización cambia la firma, el interruptor de macOS puede seguir asociado a la versión anterior. El instalador comprueba la firma y ofrece restablecer el permiso de pantalla cuando cambia. No concede acceso por su cuenta.
+Antes de usar el micrófono o la cámara, Balero consulta el permiso en macOS. Solo pide acceso si todavía no elegiste una opción. Para cambiar tu decisión, abrí Ajustes del Sistema → Privacidad y seguridad → Micrófono o Cámara y buscá Balero. El permiso de audio del sistema es independiente.
 
-Para repararlo manualmente, cerrá Balero y ejecutá `tccutil reset ScreenCapture com.balero.recording`. Abrí `/Applications/Balero.app`, pulsá Permitir pantalla y autorizá Balero en Configuración del Sistema. Si macOS lo solicita, elegí Salir y volver a abrir. Verificá que el panel muestre Grabar pantalla.
+Si Ajustes muestra un ícono roto o Balero pide acceso repetidamente aunque el interruptor esté activo, revisá en Consola los mensajes de `tccd` para `com.balero.recording`. El mensaje `Failed to match existing code requirement` indica que macOS tiene un permiso asociado a otra firma.
+
+Cerrá Balero cuando termine de guardar. Ejecutá únicamente el comando correspondiente al servicio afectado.
+
+| Servicio que figura en el registro | Comando |
+| --- | --- |
+| kTCCServiceScreenCapture | `tccutil reset ScreenCapture com.balero.recording` |
+| kTCCServiceMicrophone | `tccutil reset Microphone com.balero.recording` |
+| kTCCServiceCamera | `tccutil reset Camera com.balero.recording` |
+
+Abrí `/Applications/Balero.app`. Para pantalla, pulsá **Permitir pantalla**. Para micrófono o cámara, seleccioná el dispositivo y usalo. Aceptá el pedido de macOS y elegí Salir y volver a abrir si lo solicita.
 
 La compilación usa firma ad hoc si no configuraste una identidad. Para reutilizar una identidad de firma del llavero, consultá `security find-identity -v -p codesigning` y usá `BALERO_SIGN_IDENTITY="nombre de la identidad" ./build.sh`. Para hacerla permanente, guardá solo el nombre o la huella pública en `~/Library/Application Support/Balero/signing-identity`. La variable tiene prioridad. Si la identidad configurada falla, la compilación conserva la última app válida. Nunca guardes la clave privada en el proyecto.
 
-`Tests/InstallTest.sh` comprueba una instalación inicial, una copia idéntica, una firma inválida y un cambio de identidad con apps temporales. No modifica Aplicaciones ni los permisos.
+`Tests/InstallTest.sh` comprueba una instalación inicial, una copia idéntica, una firma inválida y el bloqueo de un cambio de identidad con apps temporales. Comprueba que la copia instalada queda intacta. No modifica Aplicaciones ni los permisos.
 
 
 ### Prueba de ventana
