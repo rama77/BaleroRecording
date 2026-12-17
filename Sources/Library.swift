@@ -11,8 +11,13 @@ import UniformTypeIdentifiers
     @Published var duration = 0.0
     @Published var start = 0.0
     @Published var end = 0.0
-    @Published var title = ""
-    @Published var top = false
+    @Published var titles = [VideoText]() { didSet { refreshText() } }
+    @Published var activeText: UUID?
+    @Published var ranges = [ClipRange]()
+    private var drafts = [URL: ([VideoText], [ClipRange], Double, Double)]()
+    private var rendering: Task<Void,Never>?
+    private var exporting: Task<Void,Never>?
+    func cancelExport() { exporting?.cancel() }
     @Published var audio = false
     @Published var working = false
     @Published var status = ""
@@ -73,10 +78,12 @@ import UniformTypeIdentifiers
                     if deleting {
                         try group.trash()
                         self.refresh()
+                        self.drafts[selected] = nil
                         self.status = "Grabación enviada a la Papelera."
                     } else {
                         let renamed = try group.rename(field.stringValue)
                         self.select(renamed.absoluteURL)
+                        self.drafts[renamed.absoluteURL] = self.drafts.removeValue(forKey:selected)
                         self.refresh()
                         self.status = "Nombre actualizado."
                     }
@@ -122,9 +129,14 @@ import UniformTypeIdentifiers
         }
     }
     func select(_ url: URL?) {
+        if let selection, duration > 0 { drafts[selection] = (titles,ranges,start,end) }
         loading?.cancel()
+        rendering?.cancel()
         player.pause()
         player.replaceCurrentItem(with:nil)
+        titles = []
+        ranges = []
+        activeText = nil
         selection = url
         duration = 0
         audio = false
@@ -143,69 +155,117 @@ import UniformTypeIdentifiers
                 duration = length
                 end = length
                 audio = !tracks.isEmpty
+                if let draft = drafts[url], draft.3 <= length {
+                    titles = draft.0
+                    activeText = titles.first?.id
+                    ranges = draft.1
+                    start = draft.2
+                    end = draft.3
+                }
             } catch { if !Task.isCancelled { status = error.localizedDescription } }
         }
     }
     func reset() {
         start = 0
         end = duration
-        title = ""
-        top = false
         player.currentItem?.forwardPlaybackEndTime = .invalid
-        player.currentItem?.videoComposition = nil
     }
     func seek(_ second: Double) {
         player.currentItem?.forwardPlaybackEndTime = .invalid
-        player.seek(to:CMTime(seconds:second,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
+        player.seek(to:CMTime(seconds:min(duration,max(0,second)),preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
     }
     var position: Double {
         let t = player.currentTime().seconds
         return t.isFinite ? min(duration,max(0,t)) : 0
     }
-    func preview() {
-        guard let item = player.currentItem else { return }
+    func addText() {
         player.pause()
-        Task {
+        let t = position >= start && position < end - 0.05 ? position : start
+        let layer = VideoText(text:"Nuevo texto",start:t,end:min(end,t+4))
+        titles.append(layer)
+        activeText = layer.id
+        seek(t)
+    }
+    func refreshText(play: Bool = false) {
+        rendering?.cancel()
+        guard let item = player.currentItem else { return }
+        let layers = titles
+        if play { player.pause() }
+        rendering = Task {
             do {
-                let composition = try await Clip.caption(title,on:item.asset,top:top)
-                guard player.currentItem === item else { return }
+                if !play { try await Task.sleep(for:.milliseconds(140)) }
+                let composition = try await Clip.composition(layers,on:item.asset)
+                guard !Task.isCancelled, player.currentItem === item else { return }
                 item.videoComposition = composition
-                seek(start)
-                item.forwardPlaybackEndTime = CMTime(seconds:end,preferredTimescale:600)
-                player.play()
-            } catch { status = error.localizedDescription }
+                if play {
+                    seek(start)
+                    item.forwardPlaybackEndTime = CMTime(seconds:end,preferredTimescale:600)
+                    player.play()
+                } else if player.rate == 0 { seek(position) }
+            } catch { if !Task.isCancelled { status = error.localizedDescription } }
         }
     }
-    func save(audioOnly: Bool) {
+    func preview() { refreshText(play:true) }
+    func addRange() {
+        guard end > start, !ranges.contains(where:{ $0.start == start && $0.end == end }) else { return }
+        ranges.append(ClipRange(start:start,end:end))
+    }
+    func save(audioOnly: Bool, batch: Bool = false, join: Bool = false) {
         guard let source = selection, !working, end > start else { return }
         player.pause()
-        let output: URL
         let name = source.deletingPathExtension().lastPathComponent
+        let cuts = batch || join ? ranges : [ClipRange(start:start,end:end)]
+        guard !cuts.isEmpty else { return }
+        var audioURL: URL?
         if audioOnly {
             let dialog = NSSavePanel()
             dialog.allowedContentTypes = [.mpeg4Audio]
             dialog.nameFieldStringValue = name + " · Audio.m4a"
             guard dialog.runModal() == .OK, let url = dialog.url else { return }
-            output = url
-        } else {
-            var index = 0
-            repeat { index += 1 } while FileManager.default.fileExists(atPath:folder.appendingPathComponent(name + " · Edición \(index).mp4").path)
-            output = folder.appendingPathComponent(name + " · Edición \(index).mp4")
+            audioURL = url
         }
         working = true
-        status = "Exportando…"
-        let from = start, to = end, caption = title, above = top
-        Task {
-            defer { working = false }
+        let layers = titles
+        exporting = Task {
+            var saved = [URL]()
+            defer {
+                working = false
+                exporting = nil
+                if !saved.isEmpty { refresh() }
+            }
             do {
-                try await Clip.export(source,to:output,start:from,end:to,title:caption,top:above,audioOnly:audioOnly)
-                if !audioOnly { refresh(); select(output) }
-                status = "Guardado · " + output.lastPathComponent
-            } catch { status = error.localizedDescription }
+                var number = 0
+                let outputs = join ? Array(cuts.prefix(1)) : cuts
+                let kind = join ? "Montaje" : "Clip"
+                for cut in outputs {
+                    try Task.checkCancellation()
+                    status = "Exportando \(saved.count+1) de \(outputs.count)…"
+                    var output: URL
+                    repeat {
+                        number += 1
+                        output = folder.appendingPathComponent(name + " · " + kind + " \(number).mp4")
+                    } while FileManager.default.fileExists(atPath:output.path)
+                    if let audioURL { output = audioURL }
+                    if join {
+                        try await Clip.join(source,to:output,cuts:cuts,titles:layers)
+                    } else {
+                        try await Clip.export(source,to:output,start:cut.start,end:cut.end,titles:layers,audioOnly:audioOnly)
+                    }
+                    saved.append(output)
+                }
+                if !audioOnly && !batch && !join && selection == source {
+                    // A prior preview may have stopped playback at the selection boundary.
+                    player.currentItem?.forwardPlaybackEndTime = .invalid
+                    status = "Clip guardado · " + saved[0].lastPathComponent + " · Seleccioná otro tramo del original."
+                    return
+                }
+                status = saved.count == 1 ? "Guardado · " + saved[0].lastPathComponent : "\(saved.count) clips guardados en Grabaciones."
+            } catch {
+                status = (Task.isCancelled ? "Exportación cancelada." : error.localizedDescription) + " Archivos guardados: \(saved.count)."
+            }
         }
     }
     func jump(_ time: Double) {
-        player.currentItem?.videoComposition = nil
         seek(time)
         player.play()
     }
@@ -262,42 +322,6 @@ private struct LibraryView: View {
     @State private var tab = 0
     @State private var query = ""
     let mint = Color(red:0.48,green:0.91,blue:0.76)
-    var valid: Bool { library.end > library.start && library.duration > 0 }
-    func stamp(_ t: Double) -> String { clockText(Int(t)) + String(format:".%02d",Int(t*100)%100) }
-    var editor: some View {
-        VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Button("Inicio aquí") { library.start = library.position }
-                Text(stamp(library.start))
-                Button("Fin aquí") { library.end = library.position }
-                Text(stamp(library.end))
-                Spacer()
-                Button("Restablecer") { library.reset() }
-            }.monospacedDigit()
-            if !valid && library.duration > 0 { Text("El final debe quedar después del inicio.").foregroundStyle(.orange) }
-            if library.audioOnly {
-                Label("Guardá el tramo seleccionado como un nuevo M4A.",systemImage:"waveform").foregroundStyle(.secondary)
-            } else {
-                HStack {
-                    TextField("Texto durante el recorte (opcional)",text:$library.title)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of:library.title) { _,value in if value.count > 100 { library.title = String(value.prefix(100)) } }
-                    Picker("Posición",selection:$library.top) {
-                        Text("Abajo").tag(false)
-                        Text("Arriba").tag(true)
-                    }.labelsHidden().frame(width:100)
-                }
-            }
-            HStack {
-                Button("Vista previa") { library.preview() }
-                Spacer()
-                Button("Guardar audio…") { library.save(audioOnly:true) }.disabled(!library.audio)
-                if !library.audioOnly {
-                    Button("Crear copia MP4") { library.save(audioOnly:false) }.buttonStyle(.borderedProminent)
-                }
-            }.disabled(!valid)
-        }.disabled(library.working)
-    }
     var notes: some View {
         let lines = (tab == 1 ? library.text : library.marks).split(separator:"\n").map(String.init)
         return VStack(alignment:.leading) {
@@ -336,7 +360,7 @@ private struct LibraryView: View {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
                     Button { library.hide() } label: {
-                        Label("Volver a controles",systemImage:"chevron.left")
+                        Label("Controles",systemImage:"chevron.left")
                     }.disabled(library.working)
                     Spacer()
                     Button { library.refresh() } label: { Image(systemName:"arrow.clockwise") }
@@ -348,7 +372,7 @@ private struct LibraryView: View {
                     }
                 }.listStyle(.sidebar).disabled(library.working)
                 Button("Abrir carpeta en Finder") { NSWorkspace.shared.open(library.model.folder) }.padding()
-            }.frame(width:228)
+            }.frame(width:210)
             Divider()
             VStack(alignment:.leading,spacing:12) {
                 if let selected = library.selection {
@@ -367,19 +391,21 @@ private struct LibraryView: View {
                             AudioPlayer(library:library).frame(height:56)
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.black.opacity(0.3),in:RoundedRectangle(cornerRadius:10))
                     } else {
-                        MoviePlayer(player:library.player).frame(minHeight:180).background(.black).clipShape(RoundedRectangle(cornerRadius:10))
+                        MoviePlayer(player:library.player).frame(minHeight:120,maxHeight:.infinity).background(.black).clipShape(RoundedRectangle(cornerRadius:10))
                     }
                     Picker("Detalle",selection:$tab) {
                         Text("Editar").tag(0)
                         Text("Transcripción").tag(1)
                         Text("Marcadores").tag(2)
                     }.pickerStyle(.segmented).labelsHidden().onChange(of:tab) { _,_ in query = "" }
-                    Group { if tab == 0 { editor } else { notes } }.frame(height:155,alignment:.top)
+                    if tab == 0 {
+                        VideoEditor(library:library).id(selected).disabled(library.working)
+                    } else { notes.frame(height:200,alignment:.top) }
                 } else {
                     ContentUnavailableView("Todavía no hay grabaciones",systemImage:"film",description:Text("Tus videos y audios de Películas/Balero aparecerán acá."))
                 }
                 HStack {
-                    if library.working { ProgressView().controlSize(.small) }
+                    if library.working { ProgressView().controlSize(.small); Button("Cancelar") { library.cancelExport() } }
                     Text(library.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity)

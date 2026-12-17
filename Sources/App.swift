@@ -17,12 +17,35 @@ import Carbon.HIToolbox
         let window = model.controls
         if window.isVisible && window.isOnActiveSpace && !window.isMiniaturized &&
             window.occlusionState.contains(.visible) && !NSApp.isHidden {
-            window.orderOut(nil)
+            window.performClose(nil)
         } else { showPanel() }
     }
 
     @objc func showPanel() {
         model.controls.present(on: pointerScreen)
+    }
+
+    private var opening: Task<Void, Never>?
+    private func openFromSystem() {
+        opening?.cancel()
+        let target = pointerScreen
+        let dismissal = model.controls.dismissal
+        opening = Task { @MainActor [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled, model.controls.dismissal == dismissal else { return }
+            let panel = model.controls
+            panel.present(on: target)
+            // Launch Services can finish switching desktops after the first orderFront.
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled, self.model.phase == .ready, !self.model.presenting,
+                  !panel.browsing, !NSApp.isHidden, NSApp.isActive,
+                  panel.dismissal == dismissal else { return }
+            let destination = self.pointerScreen ?? target
+            if !panel.isVisible || panel.isMiniaturized || !panel.isOnActiveSpace ||
+                !panel.occlusionState.contains(.visible) || panel.screen != destination {
+                panel.present(on: destination)
+            }
+        }
     }
 
     @objc func statusClicked() {
@@ -108,7 +131,7 @@ import Carbon.HIToolbox
         let view = NSHostingView(rootView: Controls(model: model))
         view.sizingOptions = []
         panel.contentView = view
-        DispatchQueue.main.async { [weak self] in self?.showPanel() }
+        openFromSystem()
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification, NSApplication.didChangeScreenParametersNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
@@ -168,6 +191,10 @@ import Carbon.HIToolbox
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         model.checkScreenPermission()
+        let panel = model.controls
+        guard model.phase == .ready, !model.presenting, !panel.browsing,
+              !panel.isVisible || panel.isMiniaturized else { return }
+        showPanel()
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -176,7 +203,8 @@ import Carbon.HIToolbox
         return menu
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPanel()
+        // Let AppKit finish reopening the app before ordering the window.
+        openFromSystem()
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

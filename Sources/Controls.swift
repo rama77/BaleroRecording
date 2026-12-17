@@ -40,7 +40,7 @@ struct Controls: View {
             HStack {
                 Label("Controles", systemImage: "record.circle").font(.headline)
                 Spacer()
-                Button { model.controls.orderOut(nil) } label: {
+                Button { model.controls.performClose(nil) } label: {
                     Label("Ocultar  " + model.shortcut, systemImage: "eye.slash")
                         .help("Volvé con el ícono ◎ de la barra de menú, el Dock o " + model.shortcut)
                 }.foregroundStyle(.secondary)

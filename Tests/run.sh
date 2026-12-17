@@ -10,6 +10,7 @@ run_test() {
   ".build/$name-test"
 }
 Tests/InstallTest.sh
+run_test CapturePermission Sources/CapturePermission.swift
 run_test Teaching Sources/FloatingPanel.swift Sources/Teaching.swift
 run_test Index Sources/{Media,Index,Quality,RecordingFiles}.swift
 run_test Media Sources/{Media,Quality,Clip,AudioTake,Teaching}.swift

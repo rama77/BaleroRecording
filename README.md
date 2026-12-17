@@ -50,7 +50,7 @@ Empezá a grabar antes de compartir toda la pantalla. Esperá a que desaparezca 
 
 Al pausar se detiene la captura. Al continuar se inicia otro tramo. Balero une los tramos al guardar y conserva el material original si falla la exportación. La vista previa de cámara sigue activa durante la pausa. Los medidores de pico de micrófono y sistema aparecen mientras se graba con esas fuentes activadas.
 
-En **Reunión**, hacé clic en el tiempo de grabación de la barra de menús para pausar, agregar un marcador, capturar o detener. Al terminar, usá el Dock para volver a los controles. El menú de macOS puede verse en otras apps si compartís el escritorio entero.
+En **Reunión**, hacé clic en el tiempo de grabación de la barra de menús para pausar, agregar un marcador, capturar o detener. En ambos modos, al terminar la captura vuelve el panel principal mientras se guarda el video. Durante la grabación podés abrirlo desde el Dock sin detenerla. El menú de macOS puede verse en otras apps si compartís el escritorio entero.
 
 En **Tutorial**, arrastrá la barra desde las tres líneas. Pasá el puntero por cada botón para leer su función. Los puntos suspensivos abren los controles completos. Recuperá la barra desde el contador de macOS. Balero excluye su barra y su ventana principal del video y los PNG. Las aplicaciones de terceros controlan sus propias capturas.
 
@@ -72,7 +72,14 @@ Abrí **Grabaciones** para ver videos y audios en la misma ventana. **Volver a c
 
 **Renombrar** cambia el nombre de la grabación y de los archivos asociados. **Papelera** muestra los archivos antes de pedir confirmación. Incluye audio, transcripciones, marcas, índice HTML y capturas vinculadas. Las copias editadas son independientes. Esperá a que termine la transcripción o la exportación antes de renombrar o eliminar.
 
-Elegí un MP4. En **Editar**, ubicá el reproductor en el principio del tramo y pulsá **Inicio aquí**. Repetí con **Fin aquí**. Podés agregar un texto fijo arriba o abajo durante todo el tramo. Usá **Vista previa** y después **Crear copia MP4**. La copia queda en la biblioteca y el original se conserva. **Guardar audio…** exporta el tramo como M4A a un archivo nuevo. Restablecer selecciona el video completo.
+### Editar un video
+
+En **Grabaciones → Editar**, arrastrá el mouse sobre la tira de fotogramas en cualquier dirección para seleccionar un tramo. Un clic mueve el cabezal sin cambiar la selección. Ajustá los extremos verdes si hace falta. También podés mover el cabezal y pulsar **Inicio aquí** o **Fin aquí**, o escribir el tiempo en segundos o como horas, minutos y segundos con decimales. **Todo** vuelve a seleccionar el video completo y conserva los textos y la lista de clips.
+
+- **Crear clip MP4** guarda solo el tramo elegido. El video original sigue abierto en la misma posición. Arrastrá sobre otro tramo y repetí para generar más clips sin usar la lista. **Guardar audio…** guarda el audio del tramo en un M4A nuevo. El original se conserva.
+- En **Clips**, pulsá **Añadir selección** por cada tramo que quieras conservar. Usá la flecha izquierda para cambiar el orden. La cruz quita el tramo de la lista. **Exportar clips** crea archivos separados y **Unir en MP4** crea un solo video en ese orden. Para quitar una pausa del medio, añadí lo anterior y lo posterior a la pausa y uní ambos tramos.
+- En **Textos**, ubicá el cabezal y pulsá **Añadir texto**. Empieza en ese instante si está dentro de la selección y dura hasta cuatro segundos inicialmente. Ajustá los tiempos con **Desde aquí** y **Hasta aquí** o con los campos numéricos. **Usar selección** aplica el intervalo verde al texto. Elegí color, fondo, tamaño y posición. Con el menú **Textos** podés volver a editar cada uno.
+- **Ver selección** reproduce el tramo con los textos. Las barras bajo los fotogramas indican cuándo aparecen. Al exportar, los textos se incorporan al video. Los borradores se mantienen al cambiar de grabación durante la sesión. Exportá antes de salir de Balero para conservar la edición.
 
 **Transcripción** permite buscar y saltar a una frase. Si falta el texto, pulsá **Transcribir**. **Marcadores** permite ir a los momentos guardados. Las copias editadas tienen su propia línea de tiempo y no heredan los marcadores ni la transcripción del original.
 

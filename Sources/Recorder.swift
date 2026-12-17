@@ -273,7 +273,7 @@ enum Phase: String {
         lens = id
         if id.isEmpty { camera.hide(); return }
         Task {
-            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            let allowed = await CapturePermission.allowed(for: .video)
             guard lens == id else { return }
             do {
                 guard allowed else { throw Message("Habilitá Cámara en Ajustes del Sistema → Privacidad y seguridad.") }
@@ -349,7 +349,7 @@ enum Phase: String {
                 tick()
                 if let free, free < 500_000_000 { throw Message("Liberá espacio para grabar. Se necesitan al menos 500 MB.") }
                 if !mic.isEmpty {
-                    guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Message("Habilitá Micrófono en Ajustes del Sistema → Privacidad y seguridad.") }
+                    guard await CapturePermission.allowed(for: .audio) else { throw Message("Habilitá Micrófono en Ajustes del Sistema → Privacidad y seguridad.") }
                     guard AVCaptureDevice(uniqueID: mic)?.isConnected == true else { throw Message("Elegí un micrófono conectado.") }
                 }
                 if audioOnly {
@@ -547,6 +547,11 @@ enum Phase: String {
         quitting = true
         if phase == .live || phase == .paused { stop() }
     }
+    private func restoreControls() {
+        studio.close()
+        if !quitting { controls.present(on: controls.screen ?? screen) }
+    }
+
     private func complete(_ message: String) {
         note = message
         zoomed = false
@@ -555,15 +560,14 @@ enum Phase: String {
         stream = nil
         recording = nil
         started = nil
+        let restore = !exporting && !audioOnly
         exporting = false
-        let restore = studio.panel.isVisible && !quitting
         audioOnly = false
         take = nil
         segments = []
         phase = .ready
         tracking?.cancel()
-        studio.close()
-        if restore { controls.present(on:screen) }
+        if restore { restoreControls() }
         if quitting { NSApp.reply(toApplicationShouldTerminate: true) }
     }
     nonisolated func recordingOutputDidStartRecording(_ output: SCRecordingOutput) {
@@ -600,6 +604,7 @@ enum Phase: String {
         guard let movie, !exporting else { return }
         exporting = true
         phase = .saving
+        restoreControls()
         do {
             let sound = system || !mic.isEmpty
             try await Media.finish(movie, quality: audio, additional: parts, sound: sound)

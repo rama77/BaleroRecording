@@ -15,6 +15,9 @@ import AVFoundation
         writer.startSession(atSourceTime: .zero)
         var buffer: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, adaptor.pixelBufferPool!, &buffer)
+        CVPixelBufferLockBaseAddress(buffer!, [])
+        memset(CVPixelBufferGetBaseAddress(buffer!)!, 0, CVPixelBufferGetDataSize(buffer!))
+        CVPixelBufferUnlockBaseAddress(buffer!, [])
         for i in 0..<5 {
             while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
             precondition(adaptor.append(buffer!, withPresentationTime: CMTime(value: Int64(i), timescale: 5)))
@@ -84,13 +87,37 @@ import AVFoundation
             if n == 2 {
                 for audioOnly in [false,true] {
                     let target = dir.appendingPathComponent(audioOnly ? "cut.m4a" : "cut.mp4")
-                    try await Clip.export(url,to:target,start:0.4,end:1.6,title:"Prueba de edición",audioOnly:audioOnly)
+                    try await Clip.export(url,to:target,start:0.4,end:1.6,titles:[VideoText(text:"Prueba de edición",start:0.7,end:1.3)],audioOnly:audioOnly)
                     let clip = AVURLAsset(url:target)
                     let length = try await clip.load(.duration).seconds
                     let sound = try await clip.loadTracks(withMediaType:.audio)
                     let image = try await clip.loadTracks(withMediaType:.video)
+                    if !audioOnly {
+                        let frames = AVAssetImageGenerator(asset:clip)
+                        frames.requestedTimeToleranceBefore = .zero
+                        frames.requestedTimeToleranceAfter = .zero
+                        var lit = [Bool]()
+                        for t in [0.05,0.55,1.1] {
+                            let frame = try await frames.image(at:CMTime(seconds:t,preferredTimescale:600)).image
+                            let ctx = CGContext(data:nil,width:320,height:240,bitsPerComponent:8,bytesPerRow:320,
+                                                space:CGColorSpaceCreateDeviceGray(),bitmapInfo:0)!
+                            ctx.draw(frame,in:CGRect(x:0,y:0,width:320,height:240))
+                            let bytes = UnsafeBufferPointer(start:ctx.data!.assumingMemoryBound(to:UInt8.self),count:320*240)
+                            lit.append(bytes.filter { $0 > 110 }.count > 30)
+                        }
+                        print("Texto antes, durante y después",lit)
+                        precondition(lit == [false,true,false])
+                    }
                     precondition(abs(length-1.2) < 0.12 && !sound.isEmpty && image.isEmpty == audioOnly)
                 }
+                let montage = dir.appendingPathComponent("montage.mp4")
+                try await Clip.join(url,to:montage,cuts:[ClipRange(start:1.2,end:1.8),ClipRange(start:0.1,end:0.5)],
+                                    titles:[VideoText(text:"Uno",start:1.2,end:1.7),VideoText(text:"Dos",start:0,end:0.5)])
+                let combined = AVURLAsset(url:montage)
+                let length = try await combined.load(.duration).seconds
+                let tracks = try await combined.loadTracks(withMediaType:.audio)
+                precondition(abs(length-1) < 0.1 && !tracks.isEmpty)
+                print("Montaje con audio OK")
                 precondition(Clip.timestamp("01:02:03,500") == 3723.5)
                 print("Edición MP4 y M4A OK")
             }

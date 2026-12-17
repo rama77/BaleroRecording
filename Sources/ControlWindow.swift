@@ -1,17 +1,21 @@
 import AppKit
 
-@MainActor final class ControlWindow: NSWindow {
+@MainActor final class ControlWindow: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 360, height: 670),
-                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                   styleMask: [.nonactivatingPanel, .titled, .closable, .miniaturizable, .resizable],
                    backing: .buffered, defer: false)
         title = "Balero"
         isReleasedWhenClosed = false
+        hidesOnDeactivate = false
         isRestorable = false
         tabbingMode = .disallowed
         contentMinSize = NSSize(width: 360, height: 270)
         contentMaxSize = NSSize(width: 360, height: 1100)
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .canJoinAllApplications]
         appearance = NSAppearance(named: .darkAqua)
         backgroundColor = NSColor(srgbRed: 0.095, green: 0.105, blue: 0.13, alpha: 1)
         level = .floating
@@ -30,8 +34,8 @@ import AppKit
         title = "Balero · Grabaciones"
         level = .normal
         contentMaxSize = CGSize(width:10000,height:10000)
-        contentMinSize = CGSize(width:min(830,area.width),height:min(510,area.height-30))
-        let w = min(1120,area.width), h = min(748,area.height)
+        contentMinSize = CGSize(width:min(830,area.width),height:min(645,area.height-30))
+        let w = min(1210,area.width), h = min(820,area.height)
         contentView = view
         setFrame(CGRect(x:floor(area.midX-w/2),y:floor(area.midY-h/2),width:w,height:h),display:true)
         makeKeyAndOrderFront(nil)
@@ -50,8 +54,14 @@ import AppKit
     }
 
     // Keep the same window number so ScreenCaptureKit continues to exclude it.
+    private(set) var dismissal = 0
+    override func miniaturize(_ sender: Any?) {
+        dismissal += 1
+        super.miniaturize(sender)
+    }
     override func performClose(_ sender: Any?) {
         if let onBack { onBack(); return }
+        dismissal += 1
         orderOut(nil)
     }
 
@@ -79,8 +89,11 @@ import AppKit
         if !browsing, let area = target?.visibleFrame {
             setFrame(Self.placement(in: area, height: max(698,frame.height)), display: false)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
+        if !browsing, let target, screen != target {
+            setFrame(Self.placement(in:target.visibleFrame,height:frame.height),display:true)
+        }
     }
 }
