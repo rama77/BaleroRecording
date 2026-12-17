@@ -11,8 +11,8 @@ run_test() {
 }
 Tests/InstallTest.sh
 run_test Teaching Sources/FloatingPanel.swift Sources/Teaching.swift
-run_test Index Sources/{Media,Index,Quality}.swift
-run_test Media Sources/{Media,Quality,Clip}.swift
+run_test Index Sources/{Media,Index,Quality,RecordingFiles}.swift
+run_test Media Sources/{Media,Quality,Clip,AudioTake,Teaching}.swift
 run_test Blur Sources/{Media,Quality,BackgroundBlur}.swift
 say -v Mónica -o .build/speech/sample.aiff 'Esta es una prueba de reconocimiento de voz en español para grabar reuniones y tutoriales.'
 run_test Transcript Sources/{Media,Quality,Transcript}.swift

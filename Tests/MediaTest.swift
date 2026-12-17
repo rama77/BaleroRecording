@@ -38,6 +38,34 @@ import AVFoundation
                 try file.write(from: pcm)
             }
             let toneAsset = AVURLAsset(url: tone)
+            if n == 1 {
+                for sources in [[true], [false], [true,false]] {
+                    var segments = [[AudioTake.Track]]()
+                    let quality: AudioQuality = sources.count == 2 ? .voice : .normal
+                    for _ in 0..<sources.count {
+                        let take = try AudioTake(folder:dir,quality:quality,microphone:sources.contains(true),system:sources.contains(false))
+                        let reader = try AVAssetReader(asset:toneAsset)
+                        let audio = try await toneAsset.loadTracks(withMediaType:.audio)[0]
+                        let out = AVAssetReaderTrackOutput(track:audio,outputSettings:[AVFormatIDKey:kAudioFormatLinearPCM, AVLinearPCMIsFloatKey:true,AVLinearPCMBitDepthKey:32])
+                        reader.add(out)
+                        precondition(reader.startReading())
+                        while let sample = out.copyNextSampleBuffer() {
+                            for mic in sources { take.receive(sample,mic:mic) }
+                            try await Task.sleep(for:.milliseconds(20))
+                        }
+                        let tracks = try await take.finish()
+                        precondition(tracks.count == sources.count)
+                        segments.append(tracks)
+                    }
+                    let url = dir.appendingPathComponent(UUID().uuidString + ".m4a")
+                    try await AudioTake.save(segments,to:url,quality:quality)
+                    let result = AVURLAsset(url:url)
+                    let tracks = try await result.load(.tracks)
+                    let duration = try await result.load(.duration).seconds
+                    precondition(tracks.count == 1 && tracks[0].mediaType == .audio && abs(duration - Double(sources.count)) < 0.12)
+                    print("M4A OK",sources,duration)
+                }
+            }
             let track = try await toneAsset.loadTracks(withMediaType: .audio)[0]
             try withExtendedLifetime(toneAsset) { try composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!.insertTimeRange(range, of: track, at: .zero) }
             let url = dir.appendingPathComponent("test\(n).mp4")

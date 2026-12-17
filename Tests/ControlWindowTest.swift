@@ -115,7 +115,7 @@ import AVKit
             precondition(library.text.contains("Hola") && library.marks.contains("Marca"))
             library.show()
             try await Task.sleep(for:.milliseconds(300))
-            precondition(!window.isVisible && library.window!.isVisible)
+            precondition(window.isVisible && window.browsing && window.windowNumber == id && window.frame.width >= 830)
             for _ in 0..<50 where library.player.currentItem?.status != .readyToPlay {
                 try await Task.sleep(for:.milliseconds(100))
             }
@@ -125,7 +125,22 @@ import AVKit
             try await Task.sleep(for:.milliseconds(800))
             precondition(library.player.currentItem?.videoComposition != nil && library.position > 0)
             print("Reproducción con texto OK")
-            library.window!.performClose(nil)
+            let standalone = folder.appendingPathComponent("Audio de prueba.m4a")
+            let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:1)!
+            do {
+                let sound = try AVAudioFile(forWriting:standalone,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,AVNumberOfChannelsKey:1])
+                let pcm = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:44100)!
+                pcm.frameLength = 44100
+                try sound.write(from:pcm)
+            }
+            library.refresh()
+            precondition(library.movies.count == 2)
+            library.select(standalone)
+            try await Task.sleep(for:.milliseconds(700))
+            precondition(library.audioOnly && library.audio && library.duration > 0)
+            try capture("audioLibrary")
+            window.performClose(nil)
+            precondition(!window.browsing && window.windowNumber == id && window.frame.width == 360)
             check("Cerrar biblioteca")
             try FileManager.default.removeItem(at:folder)
             print("OK")

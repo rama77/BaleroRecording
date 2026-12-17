@@ -54,6 +54,9 @@ enum Phase: String {
         }
     }
     @Published var shortcut = "⌃⌥B"
+    @Published private(set) var audioOnly = false
+    private var take: AudioTake?
+    private var segments = [[AudioTake.Track]]()
     private var stream: SCStream?
     private let levels = LevelMeter()
     lazy var studio = Studio(self)
@@ -105,7 +108,7 @@ enum Phase: String {
     func rectangle() { studio.choose(.box) }
 
     func zoom() {
-        guard phase == .live, !switching else { return }
+        guard !audioOnly, phase == .live, !switching else { return }
         zoomMode = .manual
         setZoom(zoomed ? nil : NSEvent.mouseLocation)
     }
@@ -130,7 +133,7 @@ enum Phase: String {
     }
 
     func setZoom(_ point: CGPoint?) {
-        guard phase == .live, !switching, let screen, let stream,
+        guard !audioOnly, phase == .live, !switching, let screen, let stream,
               let config = configuration else { return }
         let full = CGRect(origin:.zero,size:screen.frame.size)
         let from = config.sourceRect.isEmpty ? full : config.sourceRect
@@ -216,7 +219,7 @@ enum Phase: String {
     }
 
     func select(_ target: NSScreen) {
-        guard !switching, phase == .ready || phase == .live else { return }
+        guard !audioOnly, !switching, phase == .ready || phase == .live else { return }
         guard !zoomed else { note = "Desactivá el zoom antes de cambiar de pantalla."; return }
         studio.cancel()
         studio.canvas.clear()
@@ -261,6 +264,7 @@ enum Phase: String {
         if !mic.isEmpty && !microphones.contains(where: { $0.uniqueID == mic }) {
             if phase == .ready { mic = "" }
             note = "Micrófono desconectado. Revisá la entrada."
+            if audioOnly && phase == .live { warning = note; stop() }
         }
         tick()
     }
@@ -290,7 +294,7 @@ enum Phase: String {
     func tick() {
         if phase == .live {
             seconds = elapsed
-            bytes = previousBytes + Int64(recording?.recordedFileSize ?? 0)
+            bytes = previousBytes + (take?.bytes ?? Int64(recording?.recordedFileSize ?? 0))
             if Date().timeIntervalSince(lastMic) > 0.4 { micLevel = 0 }
             if Date().timeIntervalSince(lastSystem) > 0.4 { systemLevel = 0 }
         }
@@ -306,12 +310,24 @@ enum Phase: String {
         else if phase == .live { stop(pause: true) }
     }
 
-    func start() {
+    func start(onlyAudio: Bool = false) {
         let resuming = phase == .paused
         guard phase == .ready || resuming else { return }
         guard !library.working else { library.show(); return }
-        checkScreenPermission()
-        guard screenAllowed else { requestScreenPermission(); return }
+        let soundOnly = resuming ? audioOnly : onlyAudio
+        if soundOnly && mic.isEmpty && !system {
+            note = "Elegí un micrófono o activá el audio del sistema."
+            return
+        }
+        if !soundOnly || system {
+            checkScreenPermission()
+            guard screenAllowed else {
+                requestScreenPermission()
+                if soundOnly { note = "El audio del sistema requiere permiso de macOS. Para grabar solo tu voz, apagá Audio del sistema." }
+                return
+            }
+        }
+        audioOnly = soundOnly
         labels.hide()
         if presenting { presentation(false) }
         library.hide()
@@ -323,6 +339,7 @@ enum Phase: String {
             previousDuration = 0
             previousBytes = 0
             parts = []
+            segments = []
             bytes = 0
             seconds = 0
         }
@@ -334,6 +351,10 @@ enum Phase: String {
                 if !mic.isEmpty {
                     guard await AVCaptureDevice.requestAccess(for: .audio) else { throw Message("Habilitá Micrófono en Ajustes del Sistema → Privacidad y seguridad.") }
                     guard AVCaptureDevice(uniqueID: mic)?.isConnected == true else { throw Message("Elegí un micrófono conectado.") }
+                }
+                if audioOnly {
+                    try await beginAudio(resuming:resuming)
+                    return
                 }
                 let filter: SCContentFilter
                 if resuming, let currentFilter { filter = currentFilter }
@@ -390,6 +411,7 @@ enum Phase: String {
                 stream = session
                 try await session.startCapture()
             } catch {
+                take = nil
                 checkScreenPermission()
                 if resuming && !quitting {
                     phase = .paused
@@ -398,12 +420,107 @@ enum Phase: String {
                     note = error.localizedDescription
                     return
                 }
-                complete(error.localizedDescription + (screenAllowed ? "" : " Revisá el permiso de grabación de pantalla y volvé a abrir Balero."))
+                complete(error.localizedDescription + (screenAllowed || (audioOnly && !system) ? "" : " Revisá el permiso de grabación de pantalla y volvé a abrir Balero."))
             }
         }
     }
 
+    private func beginAudio(resuming: Bool) async throws {
+        if !resuming {
+            let stamp = DateFormatter()
+            stamp.dateFormat = "yyyy-MM-dd HH.mm.ss.SSS"
+            movie = folder.appendingPathComponent("Balero Audio " + stamp.string(from:Date()) + ".m4a")
+            moments = Moments()
+            if !lens.isEmpty { chooseCamera("") }
+        }
+        let sink = try AudioTake(folder:folder,quality:audio,microphone:!mic.isEmpty,system:system)
+        take = sink
+        sink.level = { [weak self,weak sink] microphone,value in
+            Task { @MainActor in
+                guard let self, let sink, self.take === sink, self.phase == .live else { return }
+                if microphone { self.micLevel = value; self.lastMic = Date() }
+                else { self.systemLevel = value; self.lastSystem = Date() }
+            }
+        }
+        sink.failure = { [weak self,weak sink] message in
+            Task { @MainActor in
+                guard let self, let sink, self.take === sink else { return }
+                self.warning = message
+                self.stop()
+            }
+        }
+        if system {
+            let content = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
+            guard let target = content.displays.first(where:{ $0.displayID == display }) ?? content.displays.first else {
+                throw Message("No se pudo iniciar el audio del sistema.")
+            }
+            let config = SCStreamConfiguration()
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48000
+            config.channelCount = audio.channels
+            config.captureMicrophone = !mic.isEmpty
+            if !mic.isEmpty { config.microphoneCaptureDeviceID = mic }
+            let filter = SCContentFilter(display:target,excludingWindows:[])
+            let session = SCStream(filter:filter,configuration:config,delegate:self)
+            try session.addStreamOutput(sink,type:.audio,sampleHandlerQueue:sink.queue)
+            if !mic.isEmpty { try session.addStreamOutput(sink,type:.microphone,sampleHandlerQueue:sink.queue) }
+            stream = session
+            try await session.startCapture()
+        } else {
+            try await sink.startMic(id:mic)
+        }
+        started = Date()
+        phase = .live
+        if hideOnStart { controls.orderOut(nil) }
+        if quitting || !warning.isEmpty { stop() }
+    }
+
+    private func stopAudio(pause: Bool) {
+        guard phase == .live || (phase == .paused && !pause), let movie else { return }
+        phase = pause ? .pausing : .saving
+        let session = stream
+        stream = nil
+        micLevel = 0
+        systemLevel = 0
+        Task {
+            if let session { try? await session.stopCapture() }
+            if let take {
+                do {
+                    let tracks = try await take.finish()
+                    if tracks.count < (system && !mic.isEmpty ? 2 : 1) {
+                        warning = "Una fuente no entregó audio. Se guardó lo disponible."
+                    }
+                    segments.append(tracks)
+                    previousBytes += take.bytes
+                } catch { warning = error.localizedDescription }
+                self.take = nil
+            }
+            if let started { previousDuration += max(0,Date().timeIntervalSince(started)) }
+            started = nil
+            bytes = previousBytes
+            seconds = Int(previousDuration)
+            if pause && !quitting && !segments.isEmpty {
+                phase = .paused
+                note = warning.isEmpty ? "Audio en pausa" : warning
+                warning = ""
+                return
+            }
+            phase = .saving
+            do {
+                try await AudioTake.save(segments,to:movie,quality:audio)
+                bytes = Int64((try? movie.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0)
+                if makeText && !quitting {
+                    if transcript.busy { warning += " Transcripción ocupada. Podés iniciarla en Grabaciones." }
+                    else { transcript.start(movie) }
+                }
+                complete("Audio guardado en Grabaciones. " + warning)
+            } catch { complete(error.localizedDescription + " " + warning) }
+        }
+    }
+
     func stop(pause: Bool = false) {
+        if audioOnly { stopAudio(pause:pause); return }
         if phase == .paused && !pause {
             phase = .saving
             Task { await finish() }
@@ -440,6 +557,9 @@ enum Phase: String {
         started = nil
         exporting = false
         let restore = studio.panel.isVisible && !quitting
+        audioOnly = false
+        take = nil
+        segments = []
         phase = .ready
         tracking?.cancel()
         studio.close()
@@ -512,6 +632,7 @@ enum Phase: String {
         Task { @MainActor in
             guard self.stream === stream else { return }
             warning = error.localizedDescription
+            if audioOnly { stop(); return }
             phase = .saving
             try? await Task.sleep(for: .seconds(5))
             if self.stream === stream && !exporting { complete(warning) }

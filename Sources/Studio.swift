@@ -23,7 +23,7 @@ enum WheelShortcut: String, CaseIterable {
     private var key: EventHotKeyRef?
     private var home: CGRect?
     private var lastAction = Date.distantPast
-    var activeSession: Bool { model.presenting || (model.phase == .live && !model.hideOnStart) }
+    var activeSession: Bool { model.presenting || (model.phase == .live && !model.hideOnStart && !model.audioOnly) }
 
     init(_ model: Recorder) {
         self.model = model

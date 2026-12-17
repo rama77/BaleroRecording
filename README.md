@@ -22,7 +22,7 @@ Con las herramientas de línea de comandos de Xcode y el SDK de macOS 15 o poste
 Prueba de exportación con archivos sintéticos de una y dos pistas de audio:
 
 ```sh
-swiftc -target "$(uname -m)-apple-macosx15.0" Sources/Media.swift Sources/Quality.swift Sources/Clip.swift Tests/MediaTest.swift -o .build/media-test
+swiftc -target "$(uname -m)-apple-macosx15.0" Sources/Media.swift Sources/Quality.swift Sources/Clip.swift Sources/AudioTake.swift Sources/Teaching.swift Tests/MediaTest.swift -o .build/media-test
 .build/media-test
 ```
 
@@ -58,9 +58,19 @@ Elegí una herramienta y arrastrá sobre el monitor seleccionado. La paleta ofre
 
 La lupa amplía 2× el video donde hacés clic. Volvé a pulsarla para salir. En Opciones podés activar el zoom automático por clic o al detener el puntero durante 1,2 segundos. Al usar la lupa volvés al modo manual. La cámara puede quedar fuera del encuadre. Desactivá el zoom para cambiar de monitor. Los PNG guardan la pantalla completa.
 
+## Grabar solo audio
+
+Para una charla presencial, elegí el micrófono, apagá **Audio del sistema** y pulsá **Grabar solo audio**. Solo necesitás permiso de micrófono. Para incluir a quienes hablan por la Mac, activá **Audio del sistema**. macOS puede solicitar acceso a la captura de pantalla y audio del sistema. Podés apagar el micrófono si solo querés lo que suena en la Mac.
+
+Balero apaga la cámara al empezar y guarda un M4A sin video. La calidad de audio y la transcripción automática se configuran en Opciones. En Reunión, hacé clic en el contador de la barra de menús para pausar, marcar o terminar. Si activaste dos fuentes o pausaste la grabación, esperá a que termine la mezcla. Los archivos temporales Pista-… se conservan si falla la mezcla.
+
 ## Biblioteca y edición
 
-Abrí **Grabaciones** y elegí un MP4. En **Editar**, ubicá el reproductor en el principio del tramo y pulsá **Inicio aquí**. Repetí con **Fin aquí**. Podés agregar un texto fijo arriba o abajo durante todo el tramo. Usá **Vista previa** y después **Crear copia MP4**. La copia queda en la biblioteca y el original se conserva. **Guardar audio…** exporta el tramo como M4A a un archivo nuevo. Restablecer selecciona el video completo.
+Abrí **Grabaciones** para ver videos y audios en la misma ventana. **Volver a controles** recupera el panel. El M4A que acompaña a un MP4 se agrupa con él. Los M4A independientes permiten reproducir, recortar, guardar audio, leer transcripciones y usar marcadores.
+
+**Renombrar** cambia el nombre de la grabación y de los archivos asociados. **Papelera** muestra los archivos antes de pedir confirmación. Incluye audio, transcripciones, marcas, índice HTML y capturas vinculadas. Las copias editadas son independientes. Esperá a que termine la transcripción o la exportación antes de renombrar o eliminar.
+
+Elegí un MP4. En **Editar**, ubicá el reproductor en el principio del tramo y pulsá **Inicio aquí**. Repetí con **Fin aquí**. Podés agregar un texto fijo arriba o abajo durante todo el tramo. Usá **Vista previa** y después **Crear copia MP4**. La copia queda en la biblioteca y el original se conserva. **Guardar audio…** exporta el tramo como M4A a un archivo nuevo. Restablecer selecciona el video completo.
 
 **Transcripción** permite buscar y saltar a una frase. Si falta el texto, pulsá **Transcribir**. **Marcadores** permite ir a los momentos guardados. Las copias editadas tienen su propia línea de tiempo y no heredan los marcadores ni la transcripción del original.
 
@@ -86,7 +96,7 @@ Para ejecutar todas las pruebas sintéticas después de compilar, usá `Tests/ru
 
 Si una actualización cambia la firma, el interruptor de macOS puede seguir asociado a la versión anterior. El instalador comprueba la firma y ofrece restablecer el permiso de pantalla cuando cambia. No concede acceso por su cuenta.
 
-Para repararlo manualmente, cerrá Balero y ejecutá `tccutil reset ScreenCapture com.balero.recording`. Abrí `/Applications/Balero.app`, pulsá Permitir grabación de pantalla y autorizá Balero en Configuración del Sistema. Si macOS lo solicita, elegí Salir y volver a abrir. Verificá que el panel muestre Grabar pantalla.
+Para repararlo manualmente, cerrá Balero y ejecutá `tccutil reset ScreenCapture com.balero.recording`. Abrí `/Applications/Balero.app`, pulsá Permitir pantalla y autorizá Balero en Configuración del Sistema. Si macOS lo solicita, elegí Salir y volver a abrir. Verificá que el panel muestre Grabar pantalla.
 
 La compilación usa firma ad hoc si no configuraste una identidad. Para reutilizar una identidad de firma del llavero, consultá `security find-identity -v -p codesigning` y usá `BALERO_SIGN_IDENTITY="nombre de la identidad" ./build.sh`. Para hacerla permanente, guardá solo el nombre o la huella pública en `~/Library/Application Support/Balero/signing-identity`. La variable tiene prioridad. Si la identidad configurada falla, la compilación conserva la última app válida. Nunca guardes la clave privada en el proyecto.
 

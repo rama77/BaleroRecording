@@ -2,12 +2,12 @@ import SwiftUI
 import AVKit
 import UniformTypeIdentifiers
 
-@MainActor final class Library: NSObject, ObservableObject, NSWindowDelegate {
+@MainActor final class Library: NSObject, ObservableObject {
     unowned let model: Recorder
     let player = AVPlayer()
-    private(set) var window: NSWindow?
     @Published var movies = [URL]()
     @Published var selection: URL?
+    var audioOnly: Bool { selection?.pathExtension.lowercased() == "m4a" }
     @Published var duration = 0.0
     @Published var start = 0.0
     @Published var end = 0.0
@@ -27,47 +27,77 @@ import UniformTypeIdentifiers
 
     func show() {
         guard model.phase == .ready, !model.presenting else { return }
-        if window == nil {
-            let w = NSWindow(contentRect:CGRect(x:0,y:0,width:1120,height:720),
-                             styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-            w.title = "Balero  ·  Grabaciones"
-            w.isReleasedWhenClosed = false
-            w.isRestorable = false
-            w.contentMinSize = CGSize(width:830,height:510)
-            w.delegate = self
-            let host = NSHostingView(rootView:LibraryView(library:self, transcript:model.transcript))
-            host.sizingOptions = []
-            w.contentView = host
-            w.appearance = NSAppearance(named:.darkAqua)
-            window = w
-            if let frame = NSScreen.main?.visibleFrame {
-                w.setContentSize(CGSize(width:min(1120,frame.width),height:min(720,frame.height-38)))
-            }
-            w.center()
-        }
         refresh()
-        model.controls.orderOut(nil)
-        if let window {
-            if window.isMiniaturized { window.deminiaturize(nil) }
-            if let area = (model.controls.screen ?? NSScreen.main)?.visibleFrame, !area.contains(window.frame) {
-                window.setFrame(window.constrainFrameRect(window.frame,to:model.controls.screen ?? NSScreen.main),display:true)
-            }
-            NSApp.activate(ignoringOtherApps:true)
-            window.makeKeyAndOrderFront(nil)
-        }
+        let host = NSHostingView(rootView:LibraryView(library:self, transcript:model.transcript))
+        host.sizingOptions = []
+        model.controls.showLibrary(host) { [weak self] in self?.hide() }
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { !working }
-    func windowWillClose(_ notification: Notification) {
+    func hide() {
+        guard !working else { return }
         player.pause()
-        if model.phase == .ready && !model.presenting { model.controls.present(on:window?.screen) }
+        model.controls.showRecorder()
     }
-    func hide() { player.pause(); window?.orderOut(nil) }
+    func manage(deleting: Bool) {
+        guard let selected = selection, !working, !model.transcript.busy else { return }
+        player.pause()
+        do {
+            let group = try RecordingFiles(selected)
+            let names = group.files.map(\.lastPathComponent)
+            let alert = NSAlert()
+            alert.messageText = deleting ? "¿Mover a la Papelera?" : "Renombrar grabación"
+            alert.informativeText = deleting ? "Se moverán estos archivos junto con la grabación." : "Escribí un nombre sin extensión. También se actualizarán los archivos asociados."
+            let field = NSTextField(string:selected.deletingPathExtension().lastPathComponent)
+            if deleting {
+                alert.alertStyle = .warning
+                let list = NSScrollView(frame:NSRect(x:0,y:0,width:370,height:min(180,24*max(2,names.count))))
+                let text = NSTextView(frame:list.bounds)
+                text.isEditable = false
+                text.string = names.joined(separator:"\n")
+                text.isVerticallyResizable = true
+                list.hasVerticalScroller = true
+                list.documentView = text
+                alert.accessoryView = list
+            } else {
+                field.frame = NSRect(x:0,y:0,width:340,height:25)
+                alert.accessoryView = field
+                alert.window.initialFirstResponder = field
+            }
+            let confirm = alert.addButton(withTitle:deleting ? "Mover a la Papelera" : "Renombrar")
+            confirm.hasDestructiveAction = deleting
+            alert.addButton(withTitle:"Cancelar").keyEquivalent = "\u{1b}"
+            alert.beginSheetModal(for:model.controls) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self else { return }
+                do {
+                    let current = try RecordingFiles(selected)
+                    guard current.files == group.files else { throw Message("Los archivos cambiaron. Volvé a intentar.") }
+                    if deleting {
+                        try group.trash()
+                        self.refresh()
+                        self.status = "Grabación enviada a la Papelera."
+                    } else {
+                        let renamed = try group.rename(field.stringValue)
+                        self.select(renamed.absoluteURL)
+                        self.refresh()
+                        self.status = "Nombre actualizado."
+                    }
+                } catch { self.status = error.localizedDescription }
+            }
+        } catch { status = error.localizedDescription }
+    }
     func refresh() {
         do {
             movies = try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:[.contentModificationDateKey],options:.skipsHiddenFiles)
-                .filter { $0.pathExtension.lowercased() == "mp4" && !$0.lastPathComponent.hasSuffix(".mix.mp4") && !$0.lastPathComponent.contains(".parte-") }
+                .map { $0.absoluteURL }
+                .filter { url in
+                    let name = url.lastPathComponent
+                    if url.pathExtension.lowercased() == "m4a" {
+                        let video = url.deletingPathExtension().appendingPathExtension("mp4")
+                        return !name.hasPrefix("Pista-") && !FileManager.default.fileExists(atPath:video.path)
+                    }
+                    return url.pathExtension.lowercased() == "mp4" && !name.hasSuffix(".mix.mp4") && !name.contains(".parte-")
+                }
                 .sorted { date($0) > date($1) }
-            if let selection, movies.contains(selection) { readNotes() }
+            if let selection, movies.contains(where:{ $0.lastPathComponent == selection.lastPathComponent }) { readNotes() }
             else { select(movies.first) }
         } catch { status = error.localizedDescription }
     }
@@ -200,6 +230,32 @@ private struct MoviePlayer: NSViewRepresentable {
     }
 }
 
+private struct AudioPlayer: View {
+    @ObservedObject var library: Library
+    var body: some View {
+        TimelineView(.periodic(from:.now,by:0.2)) { _ in
+            let playing = library.player.rate != 0
+            let position = library.position
+            HStack(spacing:14) {
+                Button {
+                    if playing { library.player.pause() }
+                    else {
+                        if library.position >= library.duration - 0.05 { library.seek(0) }
+                        library.player.play()
+                    }
+                } label: {
+                    Image(systemName:playing ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size:38)).foregroundStyle(.mint)
+                }.buttonStyle(.plain).accessibilityLabel(playing ? "Pausar" : "Reproducir")
+                Text(clockText(Int(position)))
+                Slider(value:Binding(get:{position},set:{library.seek($0)}),in:0...max(0.01,library.duration))
+                    .accessibilityLabel("Posición de reproducción")
+                Text(clockText(Int(library.duration))).foregroundStyle(.secondary)
+            }.monospacedDigit().padding(.horizontal,32)
+        }
+    }
+}
+
 private struct LibraryView: View {
     @ObservedObject var library: Library
     @ObservedObject var transcript: Transcript
@@ -219,20 +275,26 @@ private struct LibraryView: View {
                 Button("Restablecer") { library.reset() }
             }.monospacedDigit()
             if !valid && library.duration > 0 { Text("El final debe quedar después del inicio.").foregroundStyle(.orange) }
-            HStack {
-                TextField("Texto durante el recorte (opcional)",text:$library.title)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of:library.title) { _,value in if value.count > 100 { library.title = String(value.prefix(100)) } }
-                Picker("Posición",selection:$library.top) {
-                    Text("Abajo").tag(false)
-                    Text("Arriba").tag(true)
-                }.labelsHidden().frame(width:100)
+            if library.audioOnly {
+                Label("Guardá el tramo seleccionado como un nuevo M4A.",systemImage:"waveform").foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    TextField("Texto durante el recorte (opcional)",text:$library.title)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of:library.title) { _,value in if value.count > 100 { library.title = String(value.prefix(100)) } }
+                    Picker("Posición",selection:$library.top) {
+                        Text("Abajo").tag(false)
+                        Text("Arriba").tag(true)
+                    }.labelsHidden().frame(width:100)
+                }
             }
             HStack {
                 Button("Vista previa") { library.preview() }
                 Spacer()
                 Button("Guardar audio…") { library.save(audioOnly:true) }.disabled(!library.audio)
-                Button("Crear copia MP4") { library.save(audioOnly:false) }.buttonStyle(.borderedProminent)
+                if !library.audioOnly {
+                    Button("Crear copia MP4") { library.save(audioOnly:false) }.buttonStyle(.borderedProminent)
+                }
             }.disabled(!valid)
         }.disabled(library.working)
     }
@@ -273,13 +335,15 @@ private struct LibraryView: View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Text("Grabaciones").font(.title3.bold())
+                    Button { library.hide() } label: {
+                        Label("Volver a controles",systemImage:"chevron.left")
+                    }.disabled(library.working)
                     Spacer()
                     Button { library.refresh() } label: { Image(systemName:"arrow.clockwise") }
                 }.padding([.top,.horizontal])
                 List(selection:Binding(get:{library.selection},set:{ if let url = $0 { library.select(url) } })) {
                     ForEach(library.movies,id: \.self) { url in
-                        Label(url.deletingPathExtension().lastPathComponent,systemImage:"film")
+                        Label(url.deletingPathExtension().lastPathComponent,systemImage:url.pathExtension.lowercased() == "m4a" ? "waveform" : "film")
                             .lineLimit(3).padding(.vertical,7).tag(url)
                     }
                 }.listStyle(.sidebar).disabled(library.working)
@@ -288,8 +352,23 @@ private struct LibraryView: View {
             Divider()
             VStack(alignment:.leading,spacing:12) {
                 if let selected = library.selection {
-                    Text(selected.lastPathComponent).font(.headline).lineLimit(1)
-                    MoviePlayer(player:library.player).frame(minHeight:180).background(.black).clipShape(RoundedRectangle(cornerRadius:10))
+                    HStack {
+                        Text(selected.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Renombrar") { library.manage(deleting:false) }
+                        Button { library.manage(deleting:true) } label: {
+                            Label("Papelera",systemImage:"trash")
+                        }.help("Mover a la Papelera")
+                    }.disabled(library.working || transcript.busy)
+                    if library.audioOnly {
+                        VStack(spacing:12) {
+                            Image(systemName:"waveform").font(.system(size:48)).foregroundStyle(mint)
+                            Text("Solo audio").foregroundStyle(.secondary)
+                            AudioPlayer(library:library).frame(height:56)
+                        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.black.opacity(0.3),in:RoundedRectangle(cornerRadius:10))
+                    } else {
+                        MoviePlayer(player:library.player).frame(minHeight:180).background(.black).clipShape(RoundedRectangle(cornerRadius:10))
+                    }
                     Picker("Detalle",selection:$tab) {
                         Text("Editar").tag(0)
                         Text("Transcripción").tag(1)
@@ -297,14 +376,14 @@ private struct LibraryView: View {
                     }.pickerStyle(.segmented).labelsHidden().onChange(of:tab) { _,_ in query = "" }
                     Group { if tab == 0 { editor } else { notes } }.frame(height:155,alignment:.top)
                 } else {
-                    ContentUnavailableView("Todavía no hay grabaciones",systemImage:"film",description:Text("Tus videos de Películas/Balero aparecerán acá."))
+                    ContentUnavailableView("Todavía no hay grabaciones",systemImage:"film",description:Text("Tus videos y audios de Películas/Balero aparecerán acá."))
                 }
                 HStack {
                     if library.working { ProgressView().controlSize(.small) }
                     Text(library.status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }.padding(18).frame(maxWidth:.infinity,maxHeight:.infinity)
-        }.tint(mint).preferredColorScheme(.dark)
+        }.background(Color(red:0.095,green:0.105,blue:0.13)).tint(mint).preferredColorScheme(.dark).environment(\.colorScheme,.dark)
             .onChange(of:transcript.result) { _,_ in library.readNotes() }
     }
 }

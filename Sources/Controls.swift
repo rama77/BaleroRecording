@@ -56,7 +56,7 @@ struct Controls: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
-                    Text(amount(model.bytes) + " de video")
+                    Text(amount(model.bytes) + (model.audioOnly ? " de audio" : " de video"))
                     Text(amount(model.free) + " libres").foregroundStyle(.secondary)
                 }.font(.system(size: 12)).monospacedDigit()
             }.padding(9).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 13)).overlay(PanelGrip())
@@ -66,7 +66,7 @@ struct Controls: View {
                         Label((paused ? "Continuar" : "Pausar") + (model.missingKeys.contains("P") ? "" : "  ⌃⌥P"),
                               systemImage: paused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity)
                     }.controlSize(.large)
-                    if live && !model.hideOnStart {
+                    if live && !model.hideOnStart && !model.audioOnly {
                         Button { model.studio.choose(.zoom) } label: {
                             Image(systemName: model.zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass")
                             Text(model.zoomed ? "1×" : "2×")
@@ -94,7 +94,7 @@ struct Controls: View {
                     Text("Probá las herramientas sin grabar").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if (ready && !model.options) || (live && !model.hideOnStart) {
+            if (ready && !model.options) || (live && !model.hideOnStart && !model.audioOnly) {
                 HStack {
                     Button { model.showTools(wheel:false) } label: {
                         Label("Mostrar barra", systemImage:"rectangle.bottomthird.inset.filled").frame(maxWidth:.infinity)
@@ -104,7 +104,13 @@ struct Controls: View {
                     }
                 }.controlSize(.large).disabled(model.screen == nil)
             }
-            if model.options && ready {
+            if model.audioOnly {
+                Label("Solo audio · " + model.audio.rawValue,systemImage:"waveform").foregroundStyle(mint)
+                if !model.mic.isEmpty {
+                    Text(model.microphones.first { $0.uniqueID == model.mic }?.localizedName ?? "Micrófono")
+                }
+                if model.system { Text("Audio del sistema") }
+            } else if model.options && ready {
                 Options(model: model, transcript: model.transcript)
             } else {
                 VStack(spacing: 4) {
@@ -190,9 +196,11 @@ struct Controls: View {
                     Button { model.mark() } label: {
                         Label(model.missingKeys.contains("M") ? "Marca" : "Marca  ⌃⌥M", systemImage: "bookmark").frame(maxWidth: .infinity)
                     }
-                    Button { model.snapshot() } label: {
-                        Label(model.missingKeys.contains("S") ? "Captura" : "Captura  ⌃⌥S", systemImage: "camera").frame(maxWidth: .infinity)
-                    }.disabled(model.takingShot)
+                    if !model.audioOnly {
+                        Button { model.snapshot() } label: {
+                            Label(model.missingKeys.contains("S") ? "Captura" : "Captura  ⌃⌥S", systemImage: "camera").frame(maxWidth: .infinity)
+                        }.disabled(model.takingShot)
+                    }
                 }.controlSize(.large)
             }
             TranscriptStatus(transcript: model.transcript)
@@ -219,20 +227,30 @@ struct Controls: View {
                     }.foregroundStyle(mint).font(.callout).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
-            Button { live || paused ? model.stop() : model.start() } label: {
-                HStack {
-                    Image(systemName: live || paused ? "stop.fill" : "circle.fill").font(.system(size: 13))
-                    Text(live || paused ? (model.missingKeys.contains("R") ? "Detener y guardar" : "Detener y guardar  ⌃⌥R") : (ready ? (model.screenAllowed ? "Grabar pantalla" : "Permitir grabación de pantalla") : model.phase.rawValue + "…"))
-                        .font(.system(size: 15, weight: .semibold))
-                }.frame(maxWidth: .infinity).frame(height: 44)
-                    .background(red, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(.black)
-            }.buttonStyle(.plain).disabled(!live && !paused && !ready)
+            if ready {
+                HStack(spacing:8) {
+                    Button { model.start() } label: {
+                        Label(model.screenAllowed ? "Grabar pantalla" : "Permitir pantalla",systemImage:"display")
+                            .frame(maxWidth:.infinity).frame(height:44).background(red,in:RoundedRectangle(cornerRadius:11))
+                    }
+                    Button { model.start(onlyAudio:true) } label: {
+                        Label("Grabar solo audio",systemImage:"waveform")
+                            .frame(maxWidth:.infinity).frame(height:44).background(mint,in:RoundedRectangle(cornerRadius:11))
+                    }.help("Guarda un M4A con las fuentes activas. Apagá Audio del sistema para usar solo el micrófono.")
+                }.buttonStyle(.plain).foregroundStyle(.black).font(.system(size:13,weight:.semibold))
+            } else {
+                Button { model.stop() } label: {
+                    Label(live || paused ? "Detener y guardar" : model.phase.rawValue + "…",systemImage:"stop.fill")
+                        .font(.system(size:15,weight:.semibold)).frame(maxWidth:.infinity).frame(height:44)
+                        .background(red,in:RoundedRectangle(cornerRadius:12)).foregroundStyle(.black)
+                }.buttonStyle(.plain).disabled(!live && !paused)
+            }
             HStack {
                 Button { model.library.show() } label: {
                     Label("Grabaciones", systemImage: "film")
                 }.buttonStyle(.plain).foregroundStyle(mint).disabled(!ready || model.presenting)
                 Spacer()
-                Text(model.mic.isEmpty && !model.system ? "MP4 sin audio" : "MP4  +  M4A").foregroundStyle(.secondary)
+                Text(model.audioOnly ? "M4A" : model.mic.isEmpty && !model.system ? "MP4 sin audio" : ready ? "Video o audio" : "MP4  +  M4A").foregroundStyle(.secondary)
             }.font(.system(size: 12,weight: .medium))
         }.padding(14).frame(width: 360)
             .background(Color(red: 0.095,green: 0.105,blue: 0.13), in: RoundedRectangle(cornerRadius: 21))

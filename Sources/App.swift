@@ -38,11 +38,11 @@ import Carbon.HIToolbox
             add(model.phase == .paused ? "Continuar" : "Pausar", #selector(pause))
             if model.phase == .live {
                 add("Agregar marcador", #selector(mark))
-                add("Guardar captura", #selector(shot))
+                if !model.audioOnly { add("Guardar captura", #selector(shot)) }
             }
             add("Detener y guardar", #selector(stop))
         }
-        if model.studio.activeSession || (model.phase == .paused && !model.hideOnStart) {
+        if model.studio.activeSession || (model.phase == .paused && !model.hideOnStart && !model.audioOnly) {
             add("Recuperar barra flotante", #selector(recover))
         }
         if model.studio.activeSession { add("Menú circular", #selector(openWheel)) }

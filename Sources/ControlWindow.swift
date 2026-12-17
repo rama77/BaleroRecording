@@ -17,8 +17,41 @@ import AppKit
         level = .floating
     }
 
+    private var recorderView: NSView?
+    private var originalFrame = CGRect.zero
+    private var onBack: (() -> Void)?
+    var browsing: Bool { recorderView != nil }
+
+    func showLibrary(_ view: NSView, back: @escaping () -> Void) {
+        guard !browsing, let area = (screen ?? NSScreen.main)?.visibleFrame else { return }
+        recorderView = contentView
+        originalFrame = frame
+        onBack = back
+        title = "Balero · Grabaciones"
+        level = .normal
+        contentMaxSize = CGSize(width:10000,height:10000)
+        contentMinSize = CGSize(width:min(830,area.width),height:min(510,area.height-30))
+        let w = min(1120,area.width), h = min(748,area.height)
+        contentView = view
+        setFrame(CGRect(x:floor(area.midX-w/2),y:floor(area.midY-h/2),width:w,height:h),display:true)
+        makeKeyAndOrderFront(nil)
+    }
+    func showRecorder() {
+        guard let recorderView else { return }
+        let area = screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? originalFrame
+        self.recorderView = nil
+        onBack = nil
+        title = "Balero"
+        level = .floating
+        contentMinSize = CGSize(width:360,height:270)
+        contentMaxSize = CGSize(width:360,height:1100)
+        contentView = recorderView
+        setFrame(area.contains(originalFrame) ? originalFrame : Self.placement(in:area,height:originalFrame.height),display:true)
+    }
+
     // Keep the same window number so ScreenCaptureKit continues to exclude it.
     override func performClose(_ sender: Any?) {
+        if let onBack { onBack(); return }
         orderOut(nil)
     }
 
@@ -29,16 +62,21 @@ import AppKit
 
     func keepOnScreen(fallback: NSScreen?) {
         guard let area = (screen ?? fallback)?.visibleFrame else { return }
+        if browsing {
+            setFrame(constrainFrameRect(frame,to:screen ?? fallback),display:true)
+            return
+        }
         if !area.contains(frame) {
             setFrame(Self.placement(in: area, height: frame.height), display: true)
         }
     }
 
     func present(on target: NSScreen?) {
+        if let onBack { onBack() }
         guard contentView != nil else { return }
         if NSApp.isHidden { NSApp.unhide(nil) }
         if isMiniaturized { deminiaturize(nil) }
-        if let area = target?.visibleFrame {
+        if !browsing, let area = target?.visibleFrame {
             setFrame(Self.placement(in: area, height: max(698,frame.height)), display: false)
         }
         NSApp.activate(ignoringOtherApps: true)
